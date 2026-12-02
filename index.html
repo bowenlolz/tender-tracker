@@ -290,7 +290,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
 const API = 'https://pcc-api.openfun.app';
 const VIEWER = 'https://openfunltd.github.io/pcc-viewer';
 const KEY = 'pcc_standalone_v1';
-const APP_VER = '20261118204134';
+const APP_VER = '20261202211726';
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const d8 = d => (d = String(d || '')).length === 8 ? `${d.slice(0,4)}-${d.slice(4,6)}-${d.slice(6)}` : d;
@@ -314,7 +314,20 @@ let S = load();
 // 免費 API 有流量限制（約每 2–3 秒一次），所以所有查詢排隊、一次一個、間隔送出，失敗自動重試
 let apiChain = Promise.resolve(), lastCall = 0;
 const GAP = 2600;
-function api(path, params){
+// 歐噴 API：沒有 token 時 columns[] 最多 3 個、有 token 最多 30 個，超過就分批查再合併
+async function api(path, params){
+  const cols = params['columns[]'], max = S.token ? 30 : 3;
+  if (!Array.isArray(cols) || cols.length <= max) return api1(path, params);
+  let base = null;
+  for (let i = 0; i < cols.length; i += max){
+    const r = await api1(path, { ...params, 'columns[]': cols.slice(i, i + max) });
+    if (!base){ base = r; continue; }
+    const m = new Map((r.records || []).map(x => [x.filename, x]));
+    for (const x of base.records || []){ const y = m.get(x.filename); if (y?.detail) x.detail = Object.assign(x.detail || {}, y.detail); }
+  }
+  return base;
+}
+function api1(path, params){
   const run = () => apiOnce(path, params);
   const p = apiChain.then(run, run);
   apiChain = p.catch(() => {});
@@ -332,9 +345,9 @@ async function apiOnce(path, params){
     try {
       const r = await fetch(`${API}${path}?${qs}`, { headers });
       if (r.status === 429 || r.status >= 500) throw new Error('API 忙碌（' + r.status + '）');
-      if (!r.ok) throw new Error('HTTP ' + r.status);
+      if (!r.ok){ let m = ''; try { m = (await r.json()).message || ''; } catch(e){} const e = new Error(m ? '資料來源回應：' + m.slice(0, 120) : 'HTTP ' + r.status); e.fatal = true; throw e; }
       return await r.json();
-    } catch(e){ err = e; if (i) setStatus(`API 忙碌，自動重試中（${i + 1}/5）…`); }
+    } catch(e){ err = e; if (e.fatal) break; if (i) setStatus(`API 忙碌，自動重試中（${i + 1}/5）…`); }
   }
   throw new Error(/fetch|network|load/i.test(err?.message || '') ? '連不到資料來源（網路不通，或 API 流量限制）' : err.message);
 }
@@ -1175,7 +1188,19 @@ document.addEventListener('click', e => {
 
 // ---------- 廠商歷次投標／得標紀錄 ----------
 const vendorCache = new Map();
-const BID_COLS = ['/^投標廠商:投標廠商\\d+:(廠商代碼|廠商名稱|決標金額|是否得標)$/', '已公告資料:預算金額', '決標資料:總決標金額', '決標資料:決標日期'];
+const BID_BASE = ['決標資料:總決標金額', '已公告資料:預算金額', '決標資料:決標日期'];
+// 有 token 才逐家查是否得標／決標金額；沒有 token 就從摘要判斷誰得標
+const bidCols = () => S.token ? [...BID_BASE, ...Array.from({ length: 12 }, (_, i) => [`投標廠商:投標廠商${i + 1}:是否得標`, `投標廠商:投標廠商${i + 1}:決標金額`]).flat()] : BID_BASE;
+function biddersOf(r){
+  const c = r.brief?.companies || {}, d = r.detail || {}, B = {}, winners = new Set();
+  for (const [id, keys] of Object.entries(c.id_key || {})) for (const k of keys){ const m = k.match(/^投標廠商:投標廠商(\d+):廠商代碼$/); if (m) (B[m[1]] ||= {})['廠商代碼'] = id; }
+  for (const [nm, keys] of Object.entries(c.name_key || {})) for (const k of keys){ const m = k.match(/^投標廠商:投標廠商(\d+):廠商名稱$/); if (m) (B[m[1]] ||= {})['廠商名稱'] = nm; if (WIN.test(k)) winners.add(nm); }
+  for (const [k, v] of Object.entries(d)){ const m = k.match(/^投標廠商:投標廠商(\d+):(.+)$/); if (m) (B[m[1]] ||= {})[m[2]] = v; }
+  const award = /決標/.test(r.brief?.type || '');
+  const list = Object.values(B);
+  for (const b of list) if (b['是否得標'] == null && award) b['是否得標'] = winners.has(b['廠商名稱']) ? '是' : '否';
+  return { list, winners: list.filter(b => b['是否得標'] === '是').length };
+}
 let VF = { role: '', year: '', kw: '' };
 async function loadVendorHistory(id, name, onProgress, maxPages = 10){
   if (!name && id){
@@ -1186,7 +1211,7 @@ async function loadVendorHistory(id, name, onProgress, maxPages = 10){
   const recs = []; let page = 1, total = 1, totalRecords = 0;
   do {
     onProgress?.(page, total);
-    const r = await api('/api/searchbycompanyname', { query: name, page, 'columns[]': BID_COLS });
+    const r = await api('/api/searchbycompanyname', { query: name, page, 'columns[]': bidCols() });
     total = r.total_pages || 1; totalRecords = r.total_records || 0;
     recs.push(...(r.records || []));
     page++;
@@ -1198,17 +1223,15 @@ async function loadVendorHistory(id, name, onProgress, maxPages = 10){
     const exact = (c.names || []).includes(name) || (id && (c.ids || []).includes(id));
     if (!exact) continue;
     const d = r.detail || {};
-    const bidders = {};
-    for (const [k, v] of Object.entries(d)){ const m = k.match(/^投標廠商:投標廠商(\d+):(.+)$/); if (m) (bidders[m[1]] ||= {})[m[2]] = v; }
-    const list = Object.values(bidders);
+    const { list, winners } = biddersOf(r);
     const me = list.find(b => (id && b['廠商代碼'] === id) || b['廠商名稱'] === name);
     const role = me ? (me['是否得標'] === '是' ? '得標' : '未得標') : roleOf(r, { id, name });
     const key = r.unit_id + '|' + r.job_number, prev = byTender.get(key);
     if (prev && String(prev.date) >= String(r.date)) continue;
     byTender.set(key, {
       date: r.date, type: r.brief?.type, title: r.brief?.title, unit: r.unit_name, u: r.unit_id, j: r.job_number,
-      role, amount: me && me['是否得標'] === '是' ? amount(me['決標金額']) || (list.length === 1 ? amount(d['決標資料:總決標金額']) : null) : null,
-      budget: amount(d['已公告資料:預算金額']), total: amount(d['決標資料:總決標金額']), award_date: d['決標資料:決標日期'] || '',
+      role, amount: me && me['是否得標'] === '是' ? amount(me['決標金額']) || (list.length === 1 || winners === 1 ? amount(d['決標資料:總決標金額']) || r.award_amount || null : null) : null,
+      budget: amount(d['已公告資料:預算金額']) || r.budget_amount || null, total: amount(d['決標資料:總決標金額']), award_date: d['決標資料:決標日期'] || '',
       others: list.filter(b => b !== me).map(b => ({ id: b['廠商代碼'] || '', name: b['廠商名稱'], won: b['是否得標'] === '是' })),
     });
   }
@@ -1309,7 +1332,7 @@ $('#sh-body').addEventListener('change', e => {
 // ---------- 標案推薦 ----------
 const KW_VOCAB = { '管線':1,'送水管':1,'配水管':1,'導水管':1,'汰換':1,'埋設':1,'埋管':1,'延管':1,'接管':1,'用戶接管':1,'挖補':1,'統一挖補':1,'輸油':1,'輸氣':1,'油管':1,'天然氣':1,'瓦斯':1,'配氣站':1,'開關站':1,'供油中心':1,'明管化':1,'遷管':1,'改管':1,'換管':1,'臨遷':1,'閥箱':1,'水管橋':1,'污水':1,'下水道':1,'雨水':0.6,'排水':0.6,'推進':1,'潛盾':1,'HDD':1,'水平導向':1,'加壓站':1,'淨水場':0.7,'取水口':0.7,'管網':1,'鋼管':1,'人孔':0.8,'管溝':1,'搶修':0.7,'修護':0.6,'道路':0.4,'路面':0.5,'統包':0.4,'開口契約':0.3,'單價':0.3,'後續擴充':0.2 };
 const FORMALISH = t => isFormal(t) || /公開閱覽/.test(t || '');
-const REC_COLS = ['採購資料:預算金額', '標案內容:預算金額', '其他:履約地點', '領投開標:截止投標', '採購資料:標的分類', '標案內容:標的分類', '招標資料:招標狀態', '招標資料:新增公告傳輸次數', '標案內容:公開閱覽日期'];
+const REC_COLS = ['其他:履約地點', '領投開標:截止投標', '採購資料:標的分類', '標案內容:標的分類', '招標資料:招標狀態', '招標資料:新增公告傳輸次數', '標案內容:公開閱覽日期'];
 const catCode = c => (String(c || '').match(/(\d{3,4})/) || [])[1] || '';
 const county = s => (String(s || '').match(/(臺北市|台北市|新北市|桃園市|臺中市|台中市|臺南市|台南市|高雄市|基隆市|新竹市|新竹縣|苗栗縣|彰化縣|南投縣|雲林縣|嘉義市|嘉義縣|屏東縣|宜蘭縣|花蓮縣|臺東縣|台東縣|澎湖縣|金門縣|連江縣)/) || [])[1]?.replace('台', '臺') || '';
 const family = uid => String(uid || '').split('.').slice(0, 3).join('.');
@@ -1317,7 +1340,7 @@ const family = uid => String(uid || '').split('.').slice(0, 3).join('.');
 async function buildProfile(onProg){
   const co = S.company || {};
   if (!co.name) throw new Error('請先到「設定」填寫公司名稱和統編');
-  const cols = ['/^投標廠商:投標廠商\\d+:(廠商代碼|是否得標)$/', '已公告資料:預算金額', '已公告資料:標的分類', '已公告資料:履約地點'];
+  const cols = ['已公告資料:預算金額', '已公告資料:標的分類', '已公告資料:履約地點'];
   const recs = []; let page = 1, total = 1;
   do { onProg?.(`分析 ${co.name} 的投標紀錄（第 ${page}${total > 1 ? '/' + Math.min(total, 10) : ''} 頁）…`); const r = await api('/api/searchbycompanyname', { query: co.name, page, 'columns[]': cols }); total = r.total_pages || 1; recs.push(...(r.records || [])); page++; } while (page <= total && page <= 10);
   const nowY = new Date().getFullYear();
