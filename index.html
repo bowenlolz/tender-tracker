@@ -385,7 +385,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
 const API = 'https://pcc-api.openfun.app';
 const VIEWER = 'https://openfunltd.github.io/pcc-viewer';
 const KEY = 'pcc_standalone_v1';
-const APP_VER = '20261206191000';
+const APP_VER = '20261217184903';
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const num = n => (n == null || n === '') ? '' : Number(n).toLocaleString('en-US');
@@ -432,6 +432,23 @@ const STAGES = [
   { id: 'drop', label: '放棄／未得標', cls: 'st-drop' },
 ];
 const stageMeta = id => STAGES.find(x => x.id === (id || '')) || STAGES[0];
+// ---------- 歷史標案 ----------
+const AWARDED = s => /決標公告/.test(s || '') && !/無法決標/.test(s || '');
+function archiveTender(t, reason){ t.archived = new Date().toISOString(); t.archiveReason = reason; delete t.keep; }
+function unarchiveTender(t){ delete t.archived; delete t.archiveReason; t.keep = true; }
+const autoOn = k => (S.autoArchive || {})[k] !== false;
+function outcomeOf(t){
+  const L = t.last || {}, me = S.company?.name;
+  if (t.stage === 'won' || (me && (L.winners || []).includes(me))) return { k: 'won', label: '我們得標', cls: 'ok' };
+  if (t.stage === 'drop') return { k: 'drop', label: '放棄／未得標', cls: 'no' };
+  if (AWARDED(L.status)) return { k: 'other', label: '他廠得標', cls: '' };
+  return { k: 'misc', label: '其他', cls: '' };
+}
+// 改成「放棄／未得標」時自動移到歷史
+function stageChanged(t){
+  if (t.stage === 'drop' && !t.archived && autoOn('drop')){ archiveTender(t, '放棄／未得標'); toast('已移到「歷史標案」，可在那裡移回追蹤'); return true; }
+  return false;
+}
 function stageSelect(stage, attrs){
   const m = stageMeta(stage);
   return `<select class="stage-sel ${m.cls}" ${attrs}>${STAGES.map(s => `<option value="${s.id}" ${s.id === (stage || '') ? 'selected' : ''}>${s.label}</option>`).join('')}</select>`;
@@ -716,7 +733,8 @@ async function refresh(){
   const btn = $('#refresh'), bar = $('#bar'), fill = bar.querySelector('i');
   checkFresh(true);
   btn.disabled = true; btn.textContent = '更新中…'; bar.style.display = 'block'; fill.style.width = '0';
-  const jobs = [...S.tenders.map(t => ['t', t]), ...S.vendors.map(v => ['v', v])];
+  const jobs = [...S.tenders.filter(t => !t.archived).map(t => ['t', t]), ...S.vendors.map(v => ['v', v])];
+  const prevSt = new Map(S.tenders.map(t => [t, t.last?.status]));
   const newEvents = [], errors = [];
   let done = 0;
   for (const [k, x] of jobs){
@@ -730,7 +748,11 @@ async function refresh(){
   S.events = newEvents.concat(S.events).slice(0, 300);
   S.unread = newEvents.length;
   S.lastCheck = now.toISOString();
+  // 追蹤期間新出現決標公告 → 自動移到歷史標案
+  let nArch = 0;
+  if (autoOn('award')) S.tenders.forEach(t => { if (!t.archived && !t.keep && prevSt.get(t) && !AWARDED(prevSt.get(t)) && AWARDED(t.last?.status)){ archiveTender(t, '已決標'); nArch++; } });
   save(); render();
+  if (nArch) setTimeout(() => toast(`${nArch} 件標案已決標，已移到「歷史標案」`), 3000);
   btn.disabled = false; btn.textContent = '立即更新'; bar.style.display = 'none'; busy = false;
   toast(errors.length ? `更新完成，${errors.length} 項查詢失敗` : newEvents.length ? `有 ${newEvents.length} 則新動態` : '沒有新動態');
   if (S.company?.name && (!S.recs || Date.now() - new Date(S.recs.built) > 6 * 3600000)) runRecs();
@@ -746,13 +768,59 @@ async function trackNow(u, j){
 }
 // ---------- 畫面 ----------
 function fmtTime(iso){ if (!iso) return ''; const d = new Date(iso); return `${d.getMonth()+1}/${d.getDate()} ${String(d.getHours()).padStart(2,'0')}:${String(d.getMinutes()).padStart(2,'0')}`; }
+const HIST_F = [{ k: '', label: '全部' }, { k: 'won', label: '我們得標' }, { k: 'drop', label: '放棄／未得標' }, { k: 'other', label: '他廠得標' }, { k: 'misc', label: '其他' }];
+function histItems(){
+  const q = (S.histQ || '').trim().toLowerCase(), f = S.histFilter || '';
+  return S.tenders.map((t, i) => ({ t, i, L: t.last || {}, o: outcomeOf(t) })).filter(x => x.t.archived)
+    .filter(x => !f || x.o.k === f)
+    .filter(x => !q || q.split(/\s+/).every(w => [x.t.title, x.L.title, x.t.unit, x.L.unit, x.t.job_number, x.t.note, ...(x.L.winners || [])].join(' ').toLowerCase().includes(w)))
+    .sort((a, b) => String(b.t.archived).localeCompare(String(a.t.archived)));
+}
+function histListHtml(){
+  const items = histItems();
+  if (!items.length) return `<div class="empty">${S.tenders.some(t => t.archived) ? '沒有符合條件的歷史標案' : '還沒有歷史標案。<br>追蹤的標案決標、或改成「放棄／未得標」後會自動移到這裡，也可以在卡片上按「🗄 歷史」手動移入。'}</div>`;
+  return '<div class="grid">' + items.map(({ t, i, L, o }) => {
+    const status = L.status || '尚未更新', st = t.stage ? stageMeta(t.stage) : null;
+    return `<div class="card">
+      <div class="row">
+        <span class="tag ${o.cls}">${esc(o.label)}</span><span class="tag ${typeCls(status)}">${esc(status)}</span>${st && t.stage !== 'won' && t.stage !== 'drop' ? `<span class="tag">${esc(st.label)}</span>` : ''}
+        <span class="sp"></span>
+        <button class="b g s" data-unarch="${i}">移回追蹤</button>
+        <button class="b g s" data-del="tenders" data-i="${i}">刪除</button>
+      </div>
+      <div class="t" style="margin-top:6px"><a href="${tenderHash(t.unit_id, t.job_number)}" class="open" data-u="${esc(t.unit_id)}" data-j="${esc(t.job_number)}">${esc(t.title || L.title || t.job_number)}</a></div>
+      <div class="m">${esc(t.unit || L.unit || '')}｜案號 ${esc(t.job_number)}</div>
+      <div class="m">${[L.budget && '預算 <span class="money">' + money(L.budget) + '</span>', L.award && '決標 <span class="money">' + money(L.award) + '</span>', L.award && L.budget && '決標比 ' + (L.award / L.budget * 100).toFixed(1) + '%', L.winners?.length && '得標：' + L.winners.map(esc).join('、')].filter(Boolean).join('｜') || ''}</div>
+      <div class="m" style="font-size:12.5px">移入歷史 ${esc(fmtTime(t.archived))}・${esc(t.archiveReason || '手動')}</div>
+      <input class="note" data-note="tenders" data-i="${i}" value="${esc(t.note)}" placeholder="檢討備註（投標價、輸在哪裡、下次注意）…">
+    </div>`;
+  }).join('') + '</div>';
+}
+function histView(){
+  const all = S.tenders.filter(t => t.archived), f = S.histFilter || '', cnt = {};
+  all.forEach(t => { const k = outcomeOf(t).k; cnt[k] = (cnt[k] || 0) + 1; });
+  const chips = HIST_F.filter(c => !c.k || cnt[c.k] || f === c.k).map(c => `<button data-hf="${c.k}" class="${f === c.k ? 'cur' : ''}">${c.label} ${c.k ? cnt[c.k] || 0 : all.length}</button>`).join('');
+  return `<div class="card" style="padding:10px 14px">
+      <div class="m" style="margin-bottom:4px">自動移到歷史標案</div>
+      <label style="display:flex;gap:8px;align-items:center;margin:4px 0;font-size:14.5px"><input type="checkbox" id="aa-award" style="width:18px;height:18px;margin:0;flex:none" ${autoOn('award') ? 'checked' : ''}> 追蹤中的標案出現決標公告時</label>
+      <label style="display:flex;gap:8px;align-items:center;margin:4px 0;font-size:14.5px"><input type="checkbox" id="aa-drop" style="width:18px;height:18px;margin:0;flex:none" ${autoOn('drop') ? 'checked' : ''}> 備標階段改成「放棄／未得標」時</label>
+      <div class="m" style="font-size:12.5px;margin-top:4px">歷史標案不會再自動更新，移回追蹤後會恢復。</div>
+    </div>
+    <div class="toolbar">
+      <div class="chips" id="h-chips" style="margin:0">${chips}</div>
+      <span class="sp"></span>
+      <input id="hist-q" type="search" value="${esc(S.histQ || '')}" placeholder="搜尋名稱、機關、廠商、備註" style="max-width:220px">
+      <button class="b g s" id="h-csv">⬇ CSV</button>
+    </div>
+    <div id="hist-list">${histListHtml()}</div>`;
+}
 function render(){
   $('#updated').textContent = S.lastCheck ? '上次更新 ' + fmtTime(S.lastCheck) : '尚未檢查';
   const badge = $('#badge'); badge.hidden = !S.unread; badge.textContent = S.unread;
 
   const tagCls = k => k === '正式上網' ? 'hot' : k === '廠商得標' ? 'ok' : k === '廠商未得標' ? 'no' : k === '標案進度' ? 't-tender' : '';
   // 追蹤中、還在招標期間（截止投標前）的標案，依截止時間排序放在最上面
-  const open = S.tenders.map((t, i) => ({ t, L: t.last || {} }))
+  const open = S.tenders.filter(t => !t.archived).map((t, i) => ({ t, L: t.last || {} }))
     .map(o => ({ ...o, L: { ...o.L, deadline: o.L.deadline || o.t.deadline, status: o.L.status || o.t.type || '' } }))
     .filter(({ L }) => L.deadline && !L.award && !/決標/.test(L.status || '') && rocToDate(L.deadline) > Date.now())
     .sort((a, b) => rocToDate(a.L.deadline) - rocToDate(b.L.deadline));
@@ -777,14 +845,21 @@ function render(){
     </div>`).join('') + '</div>'
     : openHtml ? '<p class="m" style="text-align:center;margin:16px 0">目前沒有新的公告動態，有更正、決標、流標等新公告會列在這裡。</p>' : `<div class="empty">${S.tenders.length || S.vendors.length ? '目前沒有新動態。<br>第一次更新只會建立基準，之後有新公告才會出現在這裡；<br>「正式上網」則是一出現就會通知。' : '還沒有追蹤任何東西。<br>到「搜尋／加入」找標案或廠商。'}</div>`);
 
+  const nAct = S.tenders.filter(t => !t.archived).length, nHist = S.tenders.length - nAct;
+  const tv = S.tenderView === 'history' ? 'history' : 'active';
+  const tvSeg = S.tenders.length ? `<div class="seg" id="t-view" style="margin-bottom:12px"><button data-tv="active" class="${tv === 'active' ? 'on' : ''}">追蹤中 ${nAct}</button><button data-tv="history" class="${tv === 'history' ? 'on' : ''}">🗄 歷史標案 ${nHist}</button></div>` : '';
   if (!S.tenders.length) {
     $('#tenders').innerHTML = '<div class="empty">還沒追蹤任何標案。<br>到「搜尋／加入」用標案名稱找。</div>';
+  } else if (tv === 'history') {
+    $('#tenders').innerHTML = tvSeg + histView();
+  } else if (!nAct) {
+    $('#tenders').innerHTML = tvSeg + '<div class="empty">追蹤中的標案都已移到「歷史標案」。<br>到「搜尋／加入」找新的標案追蹤。</div>';
   } else {
     const tf = S.tenderStageFilter || '', ts = S.tenderSort || 'added';
-    const counts = { all: S.tenders.length };
-    S.tenders.forEach(t => { const k = t.stage || ''; counts[k] = (counts[k] || 0) + 1; });
+    const counts = { all: nAct };
+    S.tenders.filter(t => !t.archived).forEach(t => { const k = t.stage || ''; counts[k] = (counts[k] || 0) + 1; });
     const indexed = S.tenders.map((t, i) => ({ t, i, L: t.last || {} }))
-      .filter(({ t }) => tf === '' ? true : (t.stage || '') === (tf === 'watch' ? '' : tf));
+      .filter(({ t }) => !t.archived).filter(({ t }) => tf === '' ? true : (t.stage || '') === (tf === 'watch' ? '' : tf));
     const dlTime = o => { const d = rocToDate(o.L.deadline); return d && d > Date.now() ? d.getTime() : d ? d.getTime() + 1e14 : Infinity; };
     if (ts === 'deadline') indexed.sort((a, b) => dlTime(a) - dlTime(b));
     else if (ts === 'budget') indexed.sort((a, b) => (b.L.budget || 0) - (a.L.budget || 0));
@@ -813,6 +888,7 @@ function render(){
           ${stageSelect(t.stage, `data-stage="${i}" aria-label="備標階段"`)}
           <span class="sp"></span>
           ${(L.deadline || L.open) ? `<button class="b g s" data-ics-i="${i}" title="加入行事曆 (.ics)">📅</button>` : ''}
+          <button class="b g s" data-arch="${i}" title="結案或不再追蹤，移到歷史標案">🗄 歷史</button>
           <button class="b g s" data-del="tenders" data-i="${i}">移除</button>
         </div>
         <div class="t" style="margin-top:6px"><a href="${tenderHash(t.unit_id, t.job_number)}" class="open" data-u="${esc(t.unit_id)}" data-j="${esc(t.job_number)}">${esc(t.title || L.title || t.job_number)}</a></div>
@@ -826,7 +902,7 @@ function render(){
         <input class="note" data-note="tenders" data-i="${i}" value="${esc(t.note)}" placeholder="備註（負責人、押標金、資格備忘）…">
       </div>`;
     }).join('') + '</div>' : '<div class="empty">這個備標階段目前沒有標案</div>';
-    $('#tenders').innerHTML = bar + cards;
+    $('#tenders').innerHTML = tvSeg + bar + cards;
   }
 
   $('#vendors').innerHTML = S.vendors.length ? '<div class="grid">' + S.vendors.map((v, i) => {
@@ -851,8 +927,22 @@ document.addEventListener('click', e => {
   const b = e.target.closest('button[data-del]');
   if (b){
     const list = S[b.dataset.del], i = +b.dataset.i, x = list[i];
-    if (b.dataset.sure !== '1'){ b.dataset.sure = '1'; b.textContent = '確定移除？'; setTimeout(() => { b.dataset.sure = ''; b.textContent = '移除'; }, 3000); return; }
+    if (b.dataset.sure !== '1'){ const o = b.textContent; b.dataset.sure = '1'; b.textContent = '確定' + o + '？'; setTimeout(() => { b.dataset.sure = ''; b.textContent = o; }, 3000); return; }
     list.splice(i, 1); save(); render(); toast('已移除 ' + (x.title || x.label || x.name || x.job_number || ''));
+    return;
+  }
+  const tvb = e.target.closest('#t-view button[data-tv]');
+  if (tvb){ S.tenderView = tvb.dataset.tv; saveLocal(); render(); return; }
+  const hf = e.target.closest('#h-chips button[data-hf]');
+  if (hf){ S.histFilter = hf.dataset.hf; saveLocal(); render(); return; }
+  const ar = e.target.closest('button[data-arch]');
+  if (ar){ const t = S.tenders[+ar.dataset.arch]; if (t){ archiveTender(t, '手動'); save(); render(); toast('已移到歷史標案'); } return; }
+  const ua = e.target.closest('button[data-unarch]');
+  if (ua){ const t = S.tenders[+ua.dataset.unarch]; if (t){ unarchiveTender(t); save(); render(); toast('已移回追蹤中'); if (!t.last) trackNow(t.unit_id, t.job_number); } return; }
+  if (e.target.id === 'h-csv'){
+    const headers = ['結果', '狀態', '標案名稱', '機關', '案號', '預算金額', '決標金額', '決標比', '得標廠商', '移入歷史', '原因', '備註', '連結'];
+    const rows = histItems().map(({ t, L, o }) => [o.label, L.status || '', t.title || L.title || '', t.unit || L.unit || '', t.job_number, L.budget || '', L.award || '', L.award && L.budget ? (L.award / L.budget * 100).toFixed(1) + '%' : '', (L.winners || []).join('、'), (t.archived || '').slice(0, 10), t.archiveReason || '', t.note || '', L.official || '']);
+    downloadCsv(`歷史標案-${new Date().toISOString().slice(0,10)}.csv`, headers, rows);
     return;
   }
   const tf = e.target.closest('#t-stage-chips button[data-tf]');
@@ -866,13 +956,13 @@ document.addEventListener('click', e => {
   }
   if (e.target.id === 't-ics-all'){
     const evs = [];
-    S.tenders.forEach(t => { const L = t.last || {}; evs.push(...makeIcsEvents({ uid: t.unit_id + '-' + t.job_number, title: t.title || L.title || t.job_number, unit: t.unit || L.unit, job: t.job_number, deadline: L.deadline, open_time: L.open, budget: L.budget, note: t.note, url: L.official || tlink(t.unit_id, t.job_number) })); });
+    S.tenders.filter(t => !t.archived).forEach(t => { const L = t.last || {}; evs.push(...makeIcsEvents({ uid: t.unit_id + '-' + t.job_number, title: t.title || L.title || t.job_number, unit: t.unit || L.unit, job: t.job_number, deadline: L.deadline, open_time: L.open, budget: L.budget, note: t.note, url: L.official || tlink(t.unit_id, t.job_number) })); });
     downloadIcs(`tender-calendar-${new Date().toISOString().slice(0,10)}.ics`, evs);
     return;
   }
   if (e.target.id === 't-csv'){
     const headers = ['備標階段', '狀態', '標案名稱', '機關', '案號', '公開日', '截止投標', '開標時間', '預算金額', '決標金額', '得標廠商', '備註', '連結'];
-    const rows = S.tenders.map(t => { const L = t.last || {}; return [stageMeta(t.stage).label, L.status || (t.wait_formal ? '等待正式上網' : '尚未更新'), t.title || L.title || '', t.unit || L.unit || '', t.job_number, fmtRoc(L.posted || ''), fmtRoc(L.deadline || ''), fmtRoc(L.open || ''), L.budget || '', L.award || '', (L.winners || []).join('、'), t.note || '', L.official || tlink(t.unit_id, t.job_number)]; });
+    const rows = S.tenders.filter(t => !t.archived).map(t => { const L = t.last || {}; return [stageMeta(t.stage).label, L.status || (t.wait_formal ? '等待正式上網' : '尚未更新'), t.title || L.title || '', t.unit || L.unit || '', t.job_number, fmtRoc(L.posted || ''), fmtRoc(L.deadline || ''), fmtRoc(L.open || ''), L.budget || '', L.award || '', (L.winners || []).join('、'), t.note || '', L.official || tlink(t.unit_id, t.job_number)]; });
     downloadCsv(`追蹤標案清單-${new Date().toISOString().slice(0,10)}.csv`, headers, rows);
   }
 });
@@ -880,7 +970,8 @@ document.addEventListener('change', e => {
   const n = e.target.closest('input[data-note]');
   if (n){ S[n.dataset.note][+n.dataset.i].note = n.value; save(); return; }
   const st = e.target.closest('select[data-stage]');
-  if (st){ S.tenders[+st.dataset.stage].stage = st.value; save(); render(); return; }
+  if (st){ const t = S.tenders[+st.dataset.stage]; t.stage = st.value; stageChanged(t); save(); render(); return; }
+  if (e.target.id === 'aa-award' || e.target.id === 'aa-drop'){ (S.autoArchive ||= {})[e.target.id.slice(3)] = e.target.checked; save(); toast(e.target.checked ? '已開啟自動移入' : '已關閉自動移入'); return; }
   if (e.target.id === 't-sort'){ S.tenderSort = e.target.value; saveLocal(); render(); }
 });
 document.querySelectorAll('nav button').forEach(b => b.onclick = () => {
@@ -889,6 +980,9 @@ document.querySelectorAll('nav button').forEach(b => b.onclick = () => {
   if (b.dataset.tab === 'events' && S.unread && !$('#evlist').hidden){ S.unread = 0; save(); setTimeout(render, 1500); }
 });
 $('#refresh').onclick = refresh;
+document.addEventListener('input', e => {
+  if (e.target.id === 'hist-q'){ S.histQ = e.target.value; const L = $('#hist-list'); if (L) L.innerHTML = histListHtml(); }
+});
 
 // ---------- 搜尋 ----------
 let MODE = 'unit', UNIT = null, PAGE = 1, LASTQ = null, UNITS = null;
@@ -1224,7 +1318,8 @@ $('#results').onclick = async e => {
   }
   if (b.dataset.at){
     const d = b.dataset;
-    if (S.tenders.some(t => t.unit_id === d.u && t.job_number === d.j)) return toast('已經在追蹤了');
+    const ex = S.tenders.find(t => t.unit_id === d.u && t.job_number === d.j);
+    if (ex){ if (ex.archived){ unarchiveTender(ex); save(); render(); return toast('已從歷史標案移回追蹤'); } return toast('已經在追蹤了'); }
     const t = { unit_id: d.u, job_number: d.j, title: d.t, unit: d.un, note: '', stage: '' };
     if (d.w){ t.wait_formal = true; t.since = d.d; }
     S.tenders.unshift(t); trackNow(t.unit_id, t.job_number);
@@ -1240,7 +1335,7 @@ $('#results').onclick = async e => {
 
 // ---------- 備份 ----------
 const exportData = () => JSON.stringify({ app: 'pcc-tracker', v: 1, company: S.company, companies: S.companies, customPresets: S.customPresets || [], hideDefaultPresets: !!S.hideDefaultPresets, vendors: S.vendors.map(({ id, name, label, note }) => ({ id, name, label, note })),
-  tenders: S.tenders.map(({ unit_id, job_number, title, unit, note, stage, wait_formal, since, formal_found }) => ({ unit_id, job_number, title, unit, note, stage, wait_formal, since, formal_found })) });
+  tenders: S.tenders.map(({ unit_id, job_number, title, unit, note, stage, wait_formal, since, formal_found, archived, archiveReason, keep }) => ({ unit_id, job_number, title, unit, note, stage, wait_formal, since, formal_found, archived, archiveReason, keep })), autoArchive: S.autoArchive || {} });
 $('#exp').onclick = async () => { const s = exportData(); $('#io').value = s; try { await navigator.clipboard.writeText(s); toast('已複製，貼到另一台裝置'); } catch(e){ $('#io').select(); toast('請手動複製下面的文字'); } };
 $('#dl').onclick = () => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([exportData()], { type: 'application/json' })); a.download = `標案追蹤備份-${new Date().toISOString().slice(0,10)}.json`; a.click(); };
 $('#file').onchange = async e => { const f = e.target.files[0]; if (f){ $('#io').value = await f.text(); toast('已讀入，按「匯入」或「合併」'); } };
@@ -1539,7 +1634,7 @@ async function openTender(u, j, date){
     <div class="kpi">${kpis.map(([l, v, c]) => `<div class="${c || ''}"><b>${v}</b><span>${l}</span></div>`).join('')}</div>
     ${subLine ? `<p class="m" style="margin:8px 0 0">${subLine}</p>` : ''}
     <div class="row" style="margin:12px 0">
-      ${tracked ? `<span class="m">✓ 已追蹤</span>${stageSelect(tracked.stage, `id="sh-stage" data-ti="${trackedIdx}" aria-label="備標階段"`)}` : `<button class="b s" id="sh-track" data-u="${esc(u)}" data-j="${esc(j)}" data-t="${esc(T.title)}" data-un="${esc(T.unit)}" ${isView ? `data-w="1" data-d="${esc(date || recs[0].date)}"` : ''}>${isView ? '正式上網時通知我' : '加入追蹤'}</button>`}
+      ${tracked && tracked.archived ? `<span class="m">🗄 歷史標案（${esc(fmtTime(tracked.archived))}）</span><button class="b g s" id="sh-unarch" data-ti="${trackedIdx}">移回追蹤</button>` : tracked ? `<span class="m">✓ 已追蹤</span>${stageSelect(tracked.stage, `id="sh-stage" data-ti="${trackedIdx}" aria-label="備標階段"`)}<button class="b g s" id="sh-arch" data-ti="${trackedIdx}">🗄 移到歷史</button>` : `<button class="b s" id="sh-track" data-u="${esc(u)}" data-j="${esc(j)}" data-t="${esc(T.title)}" data-un="${esc(T.unit)}" ${isView ? `data-w="1" data-d="${esc(date || recs[0].date)}"` : ''}>${isView ? '正式上網時通知我' : '加入追蹤'}</button>`}
       ${(T.deadline || T.open_time) ? `<button class="b g s" id="sh-ics">📅 加入行事曆</button>` : ''}
       <button class="b g s" id="sh-share">🔗 複製連結</button>
     </div>
@@ -1610,8 +1705,15 @@ $('#sheet').addEventListener('click', async e => {
   openTender(d.u, d.j, d.d);
   toast(d.w ? '已加入，正式上網時會通知' : '已加入追蹤');
 });
+$('#sheet').addEventListener('click', e => {
+  const a = e.target.closest('#sh-arch, #sh-unarch'); if (!a) return;
+  const t = S.tenders[+a.dataset.ti]; if (!t) return;
+  if (a.id === 'sh-arch'){ archiveTender(t, '手動'); a.replaceWith(Object.assign(document.createElement('span'), { className: 'm', textContent: '🗄 已移到歷史標案' })); toast('已移到歷史標案'); }
+  else { unarchiveTender(t); a.replaceWith(Object.assign(document.createElement('span'), { className: 'm', textContent: '✓ 已移回追蹤' })); toast('已移回追蹤中'); }
+  save(); render();
+});
 $('#sheet').addEventListener('change', e => {
-  if (e.target.id === 'sh-stage'){ const i = +e.target.dataset.ti; if (S.tenders[i]){ S.tenders[i].stage = e.target.value; e.target.className = 'stage-sel ' + stageMeta(e.target.value).cls; save(); render(); } }
+  if (e.target.id === 'sh-stage'){ const i = +e.target.dataset.ti; if (S.tenders[i]){ S.tenders[i].stage = e.target.value; if (stageChanged(S.tenders[i])){ e.target.insertAdjacentHTML('afterend', '<span class="m">🗄 已移到歷史標案</span>'); $('#sh-arch')?.remove(); } e.target.className = 'stage-sel ' + stageMeta(e.target.value).cls; save(); render(); } }
   if (e.target.id === 'sh-note'){ const i = +e.target.dataset.ti; if (S.tenders[i]){ S.tenders[i].note = e.target.value; save(); render(); } }
 });
 document.addEventListener('keydown', e => { if (e.key === 'Escape') closeSheet(); });
@@ -2044,7 +2146,7 @@ $('#recbox').addEventListener('click', e => {
   const kx = e.target.closest('[data-kwx]'); if (kx){ S.kwExtra = (S.kwExtra || []).filter(x => x !== kx.dataset.kwx); save(); renderRecs('關鍵字已調整，按「更新推薦」套用'); $('#recbox details').open = true; return; }
   if (e.target.id === 'kw-add-b'){ const v = $('#kw-add').value.trim(); if (v && !(S.kwExtra || []).includes(v)){ S.kwExtra = [...(S.kwExtra || []), v]; save(); } renderRecs('關鍵字已調整，按「更新推薦」套用'); $('#recbox details').open = true; return; }
   const h = e.target.closest('[data-hide]'); if (h){ S.recHidden = [...(S.recHidden || []), h.dataset.hide].slice(-500); save(); renderRecs(); toast('已隱藏，不會再推薦這件'); return; }
-  const b = e.target.closest('[data-rt]'); if (b){ const d = b.dataset; const t = { unit_id: d.u, job_number: d.j, title: d.t, unit: d.un, note: '', stage: '' }; if (d.w){ t.wait_formal = true; t.since = d.d; } if (!S.tenders.some(x => x.unit_id === d.u && x.job_number === d.j)) { S.tenders.unshift(t); trackNow(d.u, d.j); } save(); render(); b.replaceWith(Object.assign(document.createElement('span'), { className: 'm', textContent: '✓ 已追蹤' })); toast(d.w ? '已加入，正式上網時會通知' : '已加入追蹤'); }
+  const b = e.target.closest('[data-rt]'); if (b){ const d = b.dataset; const t = { unit_id: d.u, job_number: d.j, title: d.t, unit: d.un, note: '', stage: '' }; if (d.w){ t.wait_formal = true; t.since = d.d; } const ex = S.tenders.find(x => x.unit_id === d.u && x.job_number === d.j); if (!ex) { S.tenders.unshift(t); trackNow(d.u, d.j); } else if (ex.archived) unarchiveTender(ex); save(); render(); b.replaceWith(Object.assign(document.createElement('span'), { className: 'm', textContent: '✓ 已追蹤' })); toast(d.w ? '已加入，正式上網時會通知' : '已加入追蹤'); }
 });
 $('#recbox').addEventListener('change', e => { if (e.target.id === 'rec-days'){ S.recDays = +e.target.value; save(); runRecs(); } if (e.target.id === 'rec-sort'){ S.recSort = e.target.value; save(); renderRecs(); } });
 document.querySelectorAll('#evseg button').forEach(b => b.onclick = () => {
@@ -2146,7 +2248,13 @@ async function checkFresh(force){
   save(); renderFresh();
 }
 renderFresh(); checkFresh();
-S.tenders.filter(t => !t.last).forEach(t => trackNow(t.unit_id, t.job_number));
+// 第一次使用歷史標案：已決標、已放棄的追蹤標案移過去
+if (!S.archInit){
+  S.archInit = 1; let n = 0;
+  S.tenders.forEach(t => { if (t.archived) return; if (t.stage === 'drop' && autoOn('drop')){ archiveTender(t, '放棄／未得標'); n++; } else if (AWARDED(t.last?.status) && autoOn('award')){ archiveTender(t, '已決標'); n++; } });
+  saveLocal(); if (n){ setTimeout(() => toast(`已把 ${n} 件已決標或放棄的標案移到「歷史標案」`), 1500); }
+}
+S.tenders.filter(t => !t.last && !t.archived).forEach(t => trackNow(t.unit_id, t.job_number));
 
 
 // ---------- 帳號登入・雲端同步（Firebase） ----------
@@ -2165,9 +2273,9 @@ function syncedState(){
   const d = JSON.parse(exportData()), kw = {};
   for (const [k, v] of Object.entries(S.profiles || {})) if (v && ((v.kwOff || []).length || (v.kwExtra || []).length)) kw[k] = { kwOff: v.kwOff || [], kwExtra: v.kwExtra || [] };
   if (S.company?.name) kw[coKey(S.company)] = { kwOff: S.kwOff || [], kwExtra: S.kwExtra || [] };
-  return { company: d.company || { id: '', name: '' }, companies: d.companies || [], customPresets: d.customPresets || [], hideDefaultPresets: !!d.hideDefaultPresets, vendors: d.vendors, tenders: d.tenders, kw, recHidden: S.recHidden || [], recDays: S.recDays || 14, recType: S.recType || '', recSort: S.recSort || '' };
+  return { company: d.company || { id: '', name: '' }, companies: d.companies || [], customPresets: d.customPresets || [], hideDefaultPresets: !!d.hideDefaultPresets, vendors: d.vendors, tenders: d.tenders, kw, recHidden: S.recHidden || [], recDays: S.recDays || 14, recType: S.recType || '', recSort: S.recSort || '', autoArchive: S.autoArchive || {} };
 }
-function normSynced(d){ return { company: d.company || { id: '', name: '' }, companies: d.companies || [], customPresets: d.customPresets || [], hideDefaultPresets: !!d.hideDefaultPresets, vendors: d.vendors || [], tenders: d.tenders || [], kw: d.kw || {}, recHidden: d.recHidden || [], recDays: d.recDays || 14, recType: d.recType || '', recSort: d.recSort || '' }; }
+function normSynced(d){ return { company: d.company || { id: '', name: '' }, companies: d.companies || [], customPresets: d.customPresets || [], hideDefaultPresets: !!d.hideDefaultPresets, vendors: d.vendors || [], tenders: d.tenders || [], kw: d.kw || {}, recHidden: d.recHidden || [], recDays: d.recDays || 14, recType: d.recType || '', recSort: d.recSort || '', autoArchive: d.autoArchive || {} }; }
 function mergeSynced(base, add){
   const r = normSynced(JSON.parse(JSON.stringify(base))), a = normSynced(add);
   const vk = v => v.id || v.name, tk = t => t.unit_id + '|' + t.job_number, pk = p => p.id || p.name;
@@ -2186,7 +2294,7 @@ function applySynced(d){
   try {
     const tk = t => t.unit_id + '|' + t.job_number, vk = v => v.id || v.name;
     const oldT = new Map(S.tenders.map(t => [tk(t), t])), oldV = new Map(S.vendors.map(v => [vk(v), v]));
-    S.tenders = d.tenders.map(t => Object.assign(oldT.get(tk(t)) || {}, { note: undefined, stage: undefined, wait_formal: undefined, formal_found: undefined }, t));
+    S.tenders = d.tenders.map(t => Object.assign(oldT.get(tk(t)) || {}, { note: undefined, stage: undefined, wait_formal: undefined, formal_found: undefined, archived: undefined, archiveReason: undefined, keep: undefined }, t));
     S.vendors = d.vendors.map(v => Object.assign(oldV.get(vk(v)) || {}, { label: undefined, note: undefined }, v));
     if (d.company?.name && coKey(d.company) !== coKey(S.company)){
       if (S.company?.name && S.profile) (S.profiles ||= {})[coKey(S.company)] = { profile: S.profile, recs: S.recs, kwOff: S.kwOff, kwExtra: S.kwExtra };
@@ -2197,7 +2305,7 @@ function applySynced(d){
     S.customPresets = d.customPresets || [];
     S.hideDefaultPresets = !!d.hideDefaultPresets;
     for (const [k, v] of Object.entries(d.kw)){ if ((S.profiles ||= {})[k]) Object.assign(S.profiles[k], v); if (k === coKey(S.company)){ S.kwOff = v.kwOff; S.kwExtra = v.kwExtra; } }
-    S.recHidden = d.recHidden; S.recDays = d.recDays; if (d.recType) S.recType = d.recType; if (d.recSort) S.recSort = d.recSort;
+    S.recHidden = d.recHidden; S.recDays = d.recDays; S.autoArchive = d.autoArchive; if (d.recType) S.recType = d.recType; if (d.recSort) S.recSort = d.recSort;
     saveLocal(); render(); renderCompany(); renderPresets(); renderCustomPresets(); try { renderRecs(); } catch(e){}
     S.tenders.filter(t => !t.last).forEach(t => trackNow(t.unit_id, t.job_number));
   } finally { CLOUD.applying = false; }
