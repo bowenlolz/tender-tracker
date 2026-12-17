@@ -73,6 +73,21 @@ nav .badge{display:inline-block;min-width:18px;padding:0 5px;margin-left:4px;bor
   nav .badge{margin-left:2px;font-size:11px;min-width:16px;line-height:16px;padding:0 4px}
 }
 main{max-width:900px;margin:auto;padding:14px 12px 80px}
+nav button .ic{display:none}
+/* 手機：分頁移到畫面底部，單手好按 */
+@media (max-width:760px){
+  nav{position:fixed;top:auto;bottom:0;left:0;right:0;border-bottom:0;border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom)}
+  nav .in{padding:4px 4px 2px;gap:0;justify-content:space-around}
+  nav button{flex:1 1 0;display:flex;flex-direction:column;align-items:center;gap:0;padding:5px 2px 4px;font-size:11.5px;border-radius:12px;position:relative;min-width:0}
+  nav button .ic{display:block;font-size:21px;line-height:1.15;filter:grayscale(.6);opacity:.75}
+  nav button.on{background:none;color:var(--primary);font-weight:700}
+  nav button.on .ic{filter:none;opacity:1}
+  nav .badge{position:absolute;top:1px;left:calc(50% + 6px);margin:0}
+  main{padding-bottom:calc(92px + env(safe-area-inset-bottom))}
+  .toast{bottom:calc(84px + env(safe-area-inset-bottom))}
+  header{padding:12px 12px 4px}
+  h1{font-size:21px}
+}
 section{display:none}section.on{display:block}
 @media (min-width:760px){ .grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;align-items:start} .grid .card{margin:0} }
 .card{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:14px 16px;margin:0 0 10px;box-shadow:var(--shadow)}
@@ -218,13 +233,46 @@ dl.info dt{color:var(--muted)}
 .openbox{border-color:var(--hl-line)}
 .openrow{display:flex;gap:12px;align-items:flex-start;padding:10px 0;border-top:1px dashed var(--line)}
 .openrow:first-of-type{border-top:0}
-.openrow .dl{flex:none;width:62px;text-align:center;border-radius:12px;padding:6px 4px;background:var(--slate-soft);color:var(--ink)}
-.openrow .dl b{display:block;font-size:22px;line-height:1.1}
-.openrow .dl span{font-size:11px;color:var(--muted)}
-.openrow .dl.soon{background:var(--amber-soft);color:var(--amber)}
-.openrow .dl.urgent{background:var(--urgent-bg);color:var(--hl-ink)}
-.openrow .dl.urgent span,.openrow .dl.soon span{color:inherit}
+.openrow .dl,.ov-row .dl{flex:none;width:62px;text-align:center;border-radius:12px;padding:6px 4px;background:var(--slate-soft);color:var(--ink)}
+.openrow .dl b,.ov-row .dl b{display:block;font-size:22px;line-height:1.1}
+.openrow .dl span,.ov-row .dl span{font-size:11px;color:var(--muted)}
+.openrow .dl.soon,.ov-row .dl.soon{background:var(--amber-soft);color:var(--amber)}
+.openrow .dl.urgent,.ov-row .dl.urgent{background:var(--urgent-bg);color:var(--hl-ink)}
+.openrow .dl.urgent span,.openrow .dl.soon span,.ov-row .dl.urgent span,.ov-row .dl.soon span{color:inherit}
 
+/* ---- 首頁總覽 ---- */
+.ov{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-bottom:10px}
+@media (max-width:520px){ .ov{grid-template-columns:repeat(2,1fr)} }
+.ov-t{border:1px solid var(--line);background:var(--card);border-radius:14px;padding:10px 12px;text-align:left;cursor:pointer;font:inherit;color:var(--ink);display:flex;flex-direction:column;gap:0;box-shadow:var(--shadow)}
+.ov-t b{font-size:24px;line-height:1.2;color:var(--primary)}
+.ov-t span{font-size:13.5px;font-weight:600}
+.ov-t i{font-style:normal;font-size:12px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ov-t.hot b{color:var(--accent)}
+.ov-soon{padding:6px 12px}
+.ov-row{display:flex;gap:10px;align-items:center;padding:7px 0;border-top:1px dashed var(--line);color:var(--ink);text-decoration:none;font-size:14.5px;line-height:1.35}
+.ov-row:first-child{border-top:0}
+.ov-row .dl{width:50px;padding:4px 2px}
+.ov-row .dl b{font-size:18px}
+/* ---- 卡片「⋯」選單 ---- */
+details.more{position:relative}
+details.more>summary{list-style:none;cursor:pointer;border:1px solid var(--line);border-radius:8px;padding:2px 10px;font-weight:700;color:var(--muted);user-select:none}
+details.more>summary::-webkit-details-marker{display:none}
+details.more[open]>summary{background:var(--slate-soft)}
+details.more .menu{position:absolute;right:0;top:calc(100% + 4px);z-index:8;background:var(--card);border:1px solid var(--line);border-radius:12px;box-shadow:0 8px 24px rgba(0,0,0,.14);padding:6px;display:flex;flex-direction:column;min-width:150px}
+details.more .menu button{border:0;background:none;text-align:left;font:inherit;font-size:14.5px;padding:8px 10px;border-radius:8px;color:var(--ink);cursor:pointer;white-space:nowrap}
+details.more .menu button:hover{background:var(--slate-soft)}
+details.more .menu button.danger{color:var(--no)}
+/* ---- 設定頁折疊 ---- */
+#backup .card.fold>.t{cursor:pointer;display:flex;align-items:center;gap:8px;margin:0}
+#backup .card.fold>.t::after{content:'▾';margin-left:auto;color:var(--muted);transition:transform .2s}
+#backup .card.fold.shut>.t::after{transform:rotate(-90deg)}
+#backup .card.fold.shut>:not(.t){display:none}
+#backup .card.fold:not(.shut)>.t{margin-bottom:8px}
+/* ---- 歷史統計表 ---- */
+table.mini{width:100%;border-collapse:collapse;font-size:13.5px;margin-top:6px}
+table.mini th,table.mini td{text-align:left;padding:5px 6px;border-bottom:1px solid var(--line)}
+table.mini th{color:var(--muted);font-weight:600}
+table.mini td:not(:first-child),table.mini th:not(:first-child){text-align:right;white-space:nowrap}
 /* ---- 新增：備標階段、工具列、圖表 ---- */
 .stage-sel{width:auto;padding:3px 8px;font-size:12.5px;border-radius:999px;font-weight:600;border:1px solid var(--line);background:var(--slate-soft);color:var(--slate-ink);cursor:pointer}
 .stage-sel.st-eval{background:var(--blue-soft);color:var(--blue);border-color:transparent}
@@ -256,14 +304,15 @@ dl.info dt{color:var(--muted)}
   <div id="newver" hidden style="flex-basis:100%;margin-top:6px"><button class="b" id="newver-b" style="width:100%">有新版本，點這裡更新</button></div>
 </header>
 <nav><div class="in">
-  <button data-tab="events" class="on">最新動態<span class="badge" id="badge" hidden></span></button>
-  <button data-tab="tenders">標案</button>
-  <button data-tab="vendors">廠商</button>
-  <button data-tab="search">搜尋／加入</button>
-  <button data-tab="backup">設定</button>
+  <button data-tab="events" class="on"><span class="ic">🏠</span>首頁<span class="badge" id="badge" hidden></span></button>
+  <button data-tab="tenders"><span class="ic">📋</span>標案</button>
+  <button data-tab="vendors"><span class="ic">🏢</span>廠商</button>
+  <button data-tab="search"><span class="ic">🔍</span>搜尋</button>
+  <button data-tab="backup"><span class="ic">⚙️</span>設定</button>
 </div></nav>
 <main>
   <section id="events" class="on">
+    <div id="overview"></div>
     <div class="seg" id="evseg" style="margin-bottom:12px"><button data-ev="rec" class="on">標案推薦 <span id="rec-n" class="m"></span></button><button data-ev="news">標案動態 <span id="news-n" class="m"></span></button></div>
     <div id="recbox"></div>
     <div id="evlist" hidden><div id="openbox"></div><div id="evitems"></div></div>
@@ -355,7 +404,7 @@ dl.info dt{color:var(--muted)}
     </div>
     <div class="card" id="custom-presets-card">
       <div class="t">我的常見機關</div>
-      <p class="m" style="margin:4px 0 10px">自訂常用機關會顯示在「搜尋／加入」最上方；也可在搜尋機關時按「★ 設為常見機關」快速加入。</p>
+      <p class="m" style="margin:4px 0 10px">自訂常用機關會顯示在「搜尋」最上方；也可在搜尋機關時按「★ 設為常見機關」快速加入。</p>
       <div class="row" style="position:relative">
         <input id="cp-q" placeholder="搜尋或輸入機關名稱加入…" style="flex:1;min-width:150px" autocomplete="off">
         <button class="b g s" id="cp-add" style="padding:10px 14px">加入</button>
@@ -374,7 +423,7 @@ dl.info dt{color:var(--muted)}
       <input id="tok" type="password" autocomplete="off" placeholder="ofk_...">
       <div class="row" style="margin-top:8px"><button class="b g" id="savetok">儲存</button></div>
     </div>
-    <div class="card m">資料來源：g0v／歐噴 <a href="https://pcc-api.openfun.app/" target="_blank" rel="noopener">pcc-api</a>，收集自政府電子採購網，每日更新，可能比採購網晚幾小時到一天；正式投標請以<a href="https://web.pcc.gov.tw/" target="_blank" rel="noopener">政府電子採購網</a>為準。個人、非營利使用。</div>
+    <div class="card m">平常「立即更新」只細查有新公告的標案；每 7 天會自動完整檢查一次。<button class="b g s" id="full-refresh" style="display:block;margin:8px 0 12px">完整重新檢查所有標案</button>資料來源：g0v／歐噴 <a href="https://pcc-api.openfun.app/" target="_blank" rel="noopener">pcc-api</a>，收集自政府電子採購網，每日更新，可能比採購網晚幾小時到一天；正式投標請以<a href="https://web.pcc.gov.tw/" target="_blank" rel="noopener">政府電子採購網</a>為準。個人、非營利使用。</div>
   </section>
 </main>
 <div class="sheet" id="sheet"><div class="box"><div class="top"><button class="x" id="sh-back" aria-label="返回" hidden>‹</button><h2 id="sh-title">標案資料</h2><button class="x" id="sh-x" aria-label="關閉">×</button></div><div class="body" id="sh-body"></div></div></div>
@@ -385,7 +434,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
 const API = 'https://pcc-api.openfun.app';
 const VIEWER = 'https://openfunltd.github.io/pcc-viewer';
 const KEY = 'pcc_standalone_v1';
-const APP_VER = '20261217184903';
+const APP_VER = '20261217230038';
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const num = n => (n == null || n === '') ? '' : Number(n).toLocaleString('en-US');
@@ -420,6 +469,18 @@ const tenderHash = (u, j) => `#t=1&u=${encodeURIComponent(u || '')}&j=${encodeUR
 const vendorHash = (id, n) => `#v=1&id=${encodeURIComponent(id || '')}&n=${encodeURIComponent(n || '')}`;
 const fullUrl = hash => location.origin + location.pathname + hash;
 const sleep = ms => new Promise(r => setTimeout(r, ms));
+// 錯誤訊息改成白話，告訴使用者可以怎麼做
+function friendlyErr(e){
+  const m = String(e?.message || e || '');
+  if (!navigator.onLine) return '目前沒有網路，連上後再按「立即更新」';
+  if (/Failed to fetch|NetworkError|Load failed|network/i.test(m)) return '連不上資料來源，可能是網路不穩，稍後再試';
+  if (/逾時|abort|timeout/i.test(m)) return '資料來源回應太慢，稍後再試';
+  if (/HTTP 429|忙碌/.test(m)) return '查詢太頻繁，資料來源請我們等一下，稍後再試';
+  if (/HTTP 5\d\d/.test(m)) return '資料來源暫時故障，稍後再試';
+  if (/HTTP 404/.test(m)) return '查不到這筆資料，可能已被機關撤除';
+  if (/token/i.test(m)) return m.replace(/^資料來源回應：/, '') + '（可到「設定」填寫歐噴 token）';
+  return m.replace(/^資料來源回應：/, '資料來源：');
+}
 function toast(msg){ const t = $('#toast'); t.textContent = msg; t.classList.add('on'); clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove('on'), 2800); }
 
 // ---------- 備標階段、CSV、行事曆 (.ics)、廠商 IndexedDB 快取 ----------
@@ -440,6 +501,7 @@ const autoOn = k => (S.autoArchive || {})[k] !== false;
 function outcomeOf(t){
   const L = t.last || {}, me = S.company?.name;
   if (t.stage === 'won' || (me && (L.winners || []).includes(me))) return { k: 'won', label: '我們得標', cls: 'ok' };
+  if (t.stage === 'bid' && AWARDED(L.status)) return { k: 'lost', label: '未得標', cls: 'no' };
   if (t.stage === 'drop') return { k: 'drop', label: '放棄／未得標', cls: 'no' };
   if (AWARDED(L.status)) return { k: 'other', label: '他廠得標', cls: '' };
   return { k: 'misc', label: '其他', cls: '' };
@@ -727,19 +789,63 @@ async function checkTender(t, newEvents){
   t.last = L;
 }
 
+// ---------- 快速更新：每天一份「當日所有公告」清單，只細查有新公告的追蹤標案 ----------
+const ymd = d => d.getFullYear() + String(d.getMonth() + 1).padStart(2, '0') + String(d.getDate()).padStart(2, '0');
+const ymdDate = s => new Date(+s.slice(0, 4), +s.slice(4, 6) - 1, +s.slice(6, 8));
+async function scanDays(latestIso, onStep){
+  if (!latestIso) return null;
+  const latest = ymd(new Date(latestIso));
+  const from = S.scanUpTo;
+  // 太久沒更新或超過 7 天沒完整檢查 → 走完整模式
+  if (!from || !S.lastFull || Date.now() - new Date(S.lastFull) > 7 * 86400000) return null;
+  const days = [];
+  for (let d = ymdDate(from); ; ){ d.setDate(d.getDate() + 1); const k = ymd(d); if (k > latest) break; days.push(k); }
+  if (!days.length) days.push(latest);
+  if (days.length > 10) return null;
+  const hits = new Set(), formal = [], coIds = new Set(), coNames = new Set();
+  for (let i = 0; i < days.length; i++){
+    onStep?.(i, days.length);
+    const r = await api('/api/listbydate', { date: days[i] });
+    for (const x of r.records || []){
+      hits.add(x.unit_id + '|' + x.job_number);
+      (x.brief?.companies?.ids || []).forEach(v => coIds.add(String(v))); (x.brief?.companies?.names || []).forEach(v => coNames.add(v));
+      if (isFormal(x.brief?.type)) formal.push({ u: x.unit_id, j: x.job_number, t: normTitle(x.brief?.title), un: x.unit_name || '' });
+    }
+  }
+  return { hits, formal, latest, coIds, coNames };
+}
+function needsCheck(t, scan){
+  if (!t.last) return true;
+  const k = t.unit_id + '|' + t.job_number;
+  if (scan.hits.has(k) || (t.linked || []).some(([u, j]) => scan.hits.has(u + '|' + j))) return true;
+  if (t.wait_formal && !t.formal_found){
+    const nt = normTitle(t.title || t.last?.title);
+    return scan.formal.some(f => String(f.j) === String(t.job_number) || (nt && f.t && (f.t === nt || (nt.length >= 6 && (f.t.includes(nt) || nt.includes(f.t))))));
+  }
+  return false;
+}
+const dayBefore = s => { const d = ymdDate(s); d.setDate(d.getDate() - 1); return ymd(d); };
+
 let busy = false;
-async function refresh(){
+async function refresh(opts = {}){
   if (busy) return; busy = true;
   const btn = $('#refresh'), bar = $('#bar'), fill = bar.querySelector('i');
-  checkFresh(true);
   btn.disabled = true; btn.textContent = '更新中…'; bar.style.display = 'block'; fill.style.width = '0';
-  const jobs = [...S.tenders.filter(t => !t.archived).map(t => ['t', t]), ...S.vendors.map(v => ['v', v])];
+  await checkFresh(true);
+  const active = S.tenders.filter(t => !t.archived);
+  let targets = active, scan = null;
+  if (!opts.full){
+    try { scan = await scanDays(S.fresh?.latest, (i, n) => { btn.textContent = `比對公告 ${i + 1}/${n}`; }); } catch(e){ scan = null; }
+    if (scan) targets = active.filter(t => needsCheck(t, scan));
+  }
+  const vTargets = scan ? S.vendors.filter(v => !v.last || (v.id && scan.coIds.has(String(v.id))) || (v.name && scan.coNames.has(v.name))) : S.vendors;
+  const jobs = [...targets.map(t => ['t', t]), ...vTargets.map(v => ['v', v])];
   const prevSt = new Map(S.tenders.map(t => [t, t.last?.status]));
   const newEvents = [], errors = [];
   let done = 0;
   for (const [k, x] of jobs){
     try { k === 't' ? await checkTender(x, newEvents) : await checkVendor(x, newEvents); x.error = ''; }
-    catch(e){ x.error = e.message; errors.push(x); }
+    catch(e){ x.error = friendlyErr(e); errors.push(x); }
     fill.style.width = (++done / jobs.length * 100) + '%'; btn.textContent = `更新中 ${done}/${jobs.length}`;
   }
   const now = new Date();
@@ -748,13 +854,16 @@ async function refresh(){
   S.events = newEvents.concat(S.events).slice(0, 300);
   S.unread = newEvents.length;
   S.lastCheck = now.toISOString();
+  if (S.fresh?.latest){ const lt = ymd(new Date(S.fresh.latest)); if (!scan) S.lastFull = now.toISOString(); S.scanUpTo = dayBefore(lt); }
+  S.lastScan = { mode: scan ? 'quick' : 'full', checked: targets.length, total: active.length };
   // 追蹤期間新出現決標公告 → 自動移到歷史標案
   let nArch = 0;
   if (autoOn('award')) S.tenders.forEach(t => { if (!t.archived && !t.keep && prevSt.get(t) && !AWARDED(prevSt.get(t)) && AWARDED(t.last?.status)){ archiveTender(t, '已決標'); nArch++; } });
   save(); render();
   if (nArch) setTimeout(() => toast(`${nArch} 件標案已決標，已移到「歷史標案」`), 3000);
   btn.disabled = false; btn.textContent = '立即更新'; bar.style.display = 'none'; busy = false;
-  toast(errors.length ? `更新完成，${errors.length} 項查詢失敗` : newEvents.length ? `有 ${newEvents.length} 則新動態` : '沒有新動態');
+  const how = scan ? `（快速比對，細查 ${targets.length}/${active.length} 件）` : '';
+  toast(errors.length ? `更新完成，${errors.length} 項查詢失敗` : newEvents.length ? `有 ${newEvents.length} 則新動態${how}` : `沒有新動態${how}`);
   if (S.company?.name && (!S.recs || Date.now() - new Date(S.recs.built) > 6 * 3600000)) runRecs();
 }
 
@@ -762,13 +871,13 @@ async function refresh(){
 async function trackNow(u, j){
   const t = S.tenders.find(x => x.unit_id === u && x.job_number === j); if (!t || t.last) return;
   const ev = [];
-  try { await checkTender(t, ev); t.error = ''; } catch(e){ t.error = e.message; }
+  try { await checkTender(t, ev); t.error = ''; } catch(e){ t.error = friendlyErr(e); }
   if (ev.length){ ev.forEach(e => { e.found = new Date().toISOString(); e.fresh = true; }); S.events = ev.concat(S.events).slice(0, 300); S.unread = (S.unread || 0) + ev.length; }
   save(); render();
 }
 // ---------- 畫面 ----------
 function fmtTime(iso){ if (!iso) return ''; const d = new Date(iso); return `${d.getMonth()+1}/${d.getDate()} ${String(d.getHours()).padStart(2,'0')}:${String(d.getMinutes()).padStart(2,'0')}`; }
-const HIST_F = [{ k: '', label: '全部' }, { k: 'won', label: '我們得標' }, { k: 'drop', label: '放棄／未得標' }, { k: 'other', label: '他廠得標' }, { k: 'misc', label: '其他' }];
+const HIST_F = [{ k: '', label: '全部' }, { k: 'won', label: '我們得標' }, { k: 'lost', label: '未得標' }, { k: 'drop', label: '放棄／未得標' }, { k: 'other', label: '他廠得標' }, { k: 'misc', label: '其他' }];
 function histItems(){
   const q = (S.histQ || '').trim().toLowerCase(), f = S.histFilter || '';
   return S.tenders.map((t, i) => ({ t, i, L: t.last || {}, o: outcomeOf(t) })).filter(x => x.t.archived)
@@ -786,7 +895,7 @@ function histListHtml(){
         <span class="tag ${o.cls}">${esc(o.label)}</span><span class="tag ${typeCls(status)}">${esc(status)}</span>${st && t.stage !== 'won' && t.stage !== 'drop' ? `<span class="tag">${esc(st.label)}</span>` : ''}
         <span class="sp"></span>
         <button class="b g s" data-unarch="${i}">移回追蹤</button>
-        <button class="b g s" data-del="tenders" data-i="${i}">刪除</button>
+        <details class="more"><summary aria-label="更多動作">⋯</summary><div class="menu"><button class="danger" data-del="tenders" data-i="${i}">🗑 刪除</button></div></details>
       </div>
       <div class="t" style="margin-top:6px"><a href="${tenderHash(t.unit_id, t.job_number)}" class="open" data-u="${esc(t.unit_id)}" data-j="${esc(t.job_number)}">${esc(t.title || L.title || t.job_number)}</a></div>
       <div class="m">${esc(t.unit || L.unit || '')}｜案號 ${esc(t.job_number)}</div>
@@ -795,6 +904,28 @@ function histListHtml(){
       <input class="note" data-note="tenders" data-i="${i}" value="${esc(t.note)}" placeholder="檢討備註（投標價、輸在哪裡、下次注意）…">
     </div>`;
   }).join('') + '</div>';
+}
+function histStats(){
+  const all = S.tenders.filter(t => t.archived).map(t => ({ t, L: t.last || {}, o: outcomeOf(t) }));
+  if (all.length < 2) return '';
+  const won = all.filter(x => x.o.k === 'won'), lost = all.filter(x => x.o.k === 'lost' || x.o.k === 'drop');
+  const ratio = xs => { const v = xs.filter(x => x.L.award && x.L.budget).map(x => x.L.award / x.L.budget); return v.length ? (v.reduce((a, b) => a + b, 0) / v.length * 100).toFixed(1) + '%' : '–'; };
+  const wonAmt = won.reduce((a, x) => a + (x.L.award || 0), 0);
+  const byUnit = {}, rivals = {}, me = S.company?.name;
+  all.forEach(x => {
+    const u = x.t.unit || x.L.unit || '（未知機關）'; (byUnit[u] ||= []).push(x);
+    (x.L.winners || []).forEach(w => { if (w !== me) rivals[w] = (rivals[w] || 0) + 1; });
+  });
+  const units = Object.entries(byUnit).sort((a, b) => b[1].length - a[1].length).slice(0, 6);
+  const rv = Object.entries(rivals).sort((a, b) => b[1] - a[1]).slice(0, 6);
+  const kpi = [['歷史標案', all.length], ['我們得標', won.length, 'ok'], ['未得標／放棄', lost.length], ['得標金額', wonAmt ? money(wonAmt) : '–'], ['平均決標比', ratio(all)], ['我們的決標比', ratio(won)]];
+  return `<div class="card"><div class="sec">歷史統計</div>
+    <div class="kpi">${kpi.map(([l, v, c]) => `<div class="${c || ''}"><b>${v}</b><span>${l}</span></div>`).join('')}</div>
+    ${won.length + lost.length ? `<p class="m" style="margin:8px 0 0">有投標的案子得標率 <b>${Math.round(won.length / (won.length + lost.length) * 100)}%</b>（${won.length}／${won.length + lost.length}）</p>` : ''}
+    <details style="margin-top:8px"><summary class="m">各機關與常見得標廠商</summary>
+      <table class="mini"><tr><th>機關</th><th>件數</th><th>平均決標比</th><th>我們得標</th></tr>${units.map(([u, xs]) => `<tr><td>${esc(u)}</td><td>${xs.length}</td><td>${ratio(xs)}</td><td>${xs.filter(x => x.o.k === 'won').length}</td></tr>`).join('')}</table>
+      ${rv.length ? `<table class="mini" style="margin-top:8px"><tr><th>得標廠商（不含我們）</th><th>件數</th></tr>${rv.map(([n, c]) => `<tr><td>${esc(n)}</td><td>${c}</td></tr>`).join('')}</table>` : ''}
+    </details></div>`;
 }
 function histView(){
   const all = S.tenders.filter(t => t.archived), f = S.histFilter || '', cnt = {};
@@ -806,6 +937,7 @@ function histView(){
       <label style="display:flex;gap:8px;align-items:center;margin:4px 0;font-size:14.5px"><input type="checkbox" id="aa-drop" style="width:18px;height:18px;margin:0;flex:none" ${autoOn('drop') ? 'checked' : ''}> 備標階段改成「放棄／未得標」時</label>
       <div class="m" style="font-size:12.5px;margin-top:4px">歷史標案不會再自動更新，移回追蹤後會恢復。</div>
     </div>
+    ${histStats()}
     <div class="toolbar">
       <div class="chips" id="h-chips" style="margin:0">${chips}</div>
       <span class="sp"></span>
@@ -814,6 +946,26 @@ function histView(){
     </div>
     <div id="hist-list">${histListHtml()}</div>`;
 }
+function renderOverview(open){
+  const el = $('#overview'); if (!el) return;
+  if (!S.tenders.length && !S.vendors.length && !S.recs){ el.innerHTML = ''; return; }
+  const days = o => Math.ceil((rocToDate(o.L.deadline) - Date.now()) / 86400000);
+  const urgent = open.filter(o => days(o) <= 3), soon = open.filter(o => days(o) <= 7).slice(0, 3);
+  const recNew = (S.recs?.items || []).filter(x => x.fresh).length, recN = (S.recs?.items || []).length;
+  const tiles = [
+    ['news', open.length, '招標中追蹤', open.length ? `最近 ${Math.max(days(open[0]), 0) || '今'}${days(open[0]) > 0 ? ' 天' : '天'}截止` : '目前沒有', ''],
+    ['news', urgent.length, '3 天內截標', urgent.length ? '要注意' : '沒有', urgent.length ? 'hot' : ''],
+    ['news', S.unread || 0, '新動態', S.lastCheck ? '更新於 ' + fmtTime(S.lastCheck).replace(/^\d+\//, '') : '尚未更新', S.unread ? 'hot' : ''],
+    ['rec', recN, '推薦標案', recNew ? `新增 ${recNew} 件` : S.recs ? '依投標紀錄' : '尚未分析', '']
+  ];
+  el.innerHTML = `<div class="ov">${tiles.map(([go, n, l, sub, c]) => `<button class="ov-t ${c}" data-go="${go}"><b>${n}</b><span>${l}</span><i>${esc(sub)}</i></button>`).join('')}</div>
+    ${soon.length ? `<div class="card ov-soon">${soon.map(o => { const d = days(o); return `<a href="${tenderHash(o.t.unit_id, o.t.job_number)}" class="open ov-row" data-u="${esc(o.t.unit_id)}" data-j="${esc(o.t.job_number)}"><span class="dl ${d <= 3 ? 'urgent' : 'soon'}"><b>${d <= 0 ? '今天' : d}</b><span>${d <= 0 ? '截止' : '天'}</span></span><span class="sp">${esc(o.t.title || o.L.title || o.t.job_number)}<br><span class="m">${esc(o.t.unit || o.L.unit || '')}</span></span></a>`; }).join('')}</div>` : ''}`;
+}
+document.addEventListener('click', e => {
+  const g = e.target.closest('#overview [data-go]'); if (!g) return;
+  const seg = document.querySelector(`#evseg [data-ev=${g.dataset.go}]`); if (seg) seg.click();
+  document.getElementById('evseg')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+});
 function render(){
   $('#updated').textContent = S.lastCheck ? '上次更新 ' + fmtTime(S.lastCheck) : '尚未檢查';
   const badge = $('#badge'); badge.hidden = !S.unread; badge.textContent = S.unread;
@@ -834,8 +986,9 @@ function render(){
           <div class="m">${esc(t.unit || L.unit || '')}${st ? `｜<b>${esc(st.label)}</b>` : ''}${L.round >= 2 ? `｜<span style="color:var(--amber)">第 ${L.round} 次招標</span>` : ''}</div>
           <div class="m">截止投標 ${esc(fmtRoc(L.deadline))}（${cd}）${L.open ? '｜開標 ' + esc(fmtRoc(L.open)) : ''}${L.budget ? '｜預算 <span class="money">' + money(L.budget) + '</span>' : ''}</div>
         </div></div>`; }).join('')}
-    <p class="m" style="margin:6px 0 0">依「標案」分頁追蹤的案子整理，按「立即更新」會重新抓最新截止時間與更正公告。</p></div>` : '';
+    <p class="m" style="margin:6px 0 0">依「標案」分頁追蹤的案子整理，按「立即更新」會抓最新截止時間與更正公告。</p></div>` : '';
   $('#openbox').innerHTML = openHtml;
+  renderOverview(open);
   $('#evitems').innerHTML = (S.events.length ? '<div class="grid">' + S.events.map(e => `
     <div class="card ${e.fresh ? 'new' : ''}">
       <div class="row"><span class="tag ${tagCls(e.kind)}">${esc(e.kind)}</span>${e.fresh ? '<span class="m">新</span>' : ''}</div>
@@ -843,17 +996,17 @@ function render(){
       <div class="t" style="margin-top:4px">${e.u ? `<a href="${tenderHash(e.u, e.j)}" class="open" data-u="${esc(e.u)}" data-j="${esc(e.j)}">${esc(e.title)}</a>` : `<a href="${esc(e.link)}" target="_blank" rel="noopener">${esc(e.title)}</a>`}</div>
       <div class="m">${esc(e.unit)}｜公告 ${d8(e.date)}${e.amount ? '｜<span class="money">' + money(e.amount) + '</span>' : ''}</div>
     </div>`).join('') + '</div>'
-    : openHtml ? '<p class="m" style="text-align:center;margin:16px 0">目前沒有新的公告動態，有更正、決標、流標等新公告會列在這裡。</p>' : `<div class="empty">${S.tenders.length || S.vendors.length ? '目前沒有新動態。<br>第一次更新只會建立基準，之後有新公告才會出現在這裡；<br>「正式上網」則是一出現就會通知。' : '還沒有追蹤任何東西。<br>到「搜尋／加入」找標案或廠商。'}</div>`);
+    : openHtml ? '<p class="m" style="text-align:center;margin:16px 0">目前沒有新的公告動態，有更正、決標、流標等新公告會列在這裡。</p>' : `<div class="empty">${S.tenders.length || S.vendors.length ? '目前沒有新動態。<br>第一次更新只會建立基準，之後有新公告才會出現在這裡；<br>「正式上網」則是一出現就會通知。' : '還沒有追蹤任何東西。<br>到「搜尋」找標案或廠商。'}</div>`);
 
   const nAct = S.tenders.filter(t => !t.archived).length, nHist = S.tenders.length - nAct;
   const tv = S.tenderView === 'history' ? 'history' : 'active';
   const tvSeg = S.tenders.length ? `<div class="seg" id="t-view" style="margin-bottom:12px"><button data-tv="active" class="${tv === 'active' ? 'on' : ''}">追蹤中 ${nAct}</button><button data-tv="history" class="${tv === 'history' ? 'on' : ''}">🗄 歷史標案 ${nHist}</button></div>` : '';
   if (!S.tenders.length) {
-    $('#tenders').innerHTML = '<div class="empty">還沒追蹤任何標案。<br>到「搜尋／加入」用標案名稱找。</div>';
+    $('#tenders').innerHTML = '<div class="empty">還沒追蹤任何標案。<br>到「搜尋」用標案名稱找。</div>';
   } else if (tv === 'history') {
     $('#tenders').innerHTML = tvSeg + histView();
   } else if (!nAct) {
-    $('#tenders').innerHTML = tvSeg + '<div class="empty">追蹤中的標案都已移到「歷史標案」。<br>到「搜尋／加入」找新的標案追蹤。</div>';
+    $('#tenders').innerHTML = tvSeg + '<div class="empty">追蹤中的標案都已移到「歷史標案」。<br>到「搜尋」找新的標案追蹤。</div>';
   } else {
     const tf = S.tenderStageFilter || '', ts = S.tenderSort || 'added';
     const counts = { all: nAct };
@@ -887,9 +1040,11 @@ function render(){
           ${L.round ? `<span class="tag ${L.round >= 2 ? 'again' : ''}">第 ${L.round} 次招標</span>` : ''}
           ${stageSelect(t.stage, `data-stage="${i}" aria-label="備標階段"`)}
           <span class="sp"></span>
-          ${(L.deadline || L.open) ? `<button class="b g s" data-ics-i="${i}" title="加入行事曆 (.ics)">📅</button>` : ''}
-          <button class="b g s" data-arch="${i}" title="結案或不再追蹤，移到歷史標案">🗄 歷史</button>
-          <button class="b g s" data-del="tenders" data-i="${i}">移除</button>
+          <details class="more"><summary aria-label="更多動作">⋯</summary><div class="menu">
+            ${(L.deadline || L.open) ? `<button data-ics-i="${i}">📅 加入行事曆</button>` : ''}
+            <button data-arch="${i}">🗄 移到歷史標案</button>
+            <button class="danger" data-del="tenders" data-i="${i}">🗑 移除</button>
+          </div></details>
         </div>
         <div class="t" style="margin-top:6px"><a href="${tenderHash(t.unit_id, t.job_number)}" class="open" data-u="${esc(t.unit_id)}" data-j="${esc(t.job_number)}">${esc(t.title || L.title || t.job_number)}</a></div>
         <div class="m">${esc(t.unit || L.unit)}</div>
@@ -920,9 +1075,13 @@ function render(){
       </ul></details>` : '<div class="m">按「立即更新」載入資料</div>'}
       <input class="note" data-note="vendors" data-i="${i}" value="${esc(v.note)}" placeholder="備註…">
     </div>`;
-  }).join('') + '</div>' : '<div class="empty">還沒追蹤任何廠商。<br>到「搜尋／加入」用廠商名稱或統編找。</div>';
+  }).join('') + '</div>' : '<div class="empty">還沒追蹤任何廠商。<br>到「搜尋」用廠商名稱或統編找。</div>';
 }
 
+// 點選單外面或選了項目就收起「⋯」
+document.addEventListener('click', e => {
+  document.querySelectorAll('details.more[open]').forEach(d => { if (!d.contains(e.target) || (e.target.closest('.menu button') && !e.target.closest('[data-del]'))) d.open = false; });
+}, true);
 document.addEventListener('click', e => {
   const b = e.target.closest('button[data-del]');
   if (b){
@@ -979,7 +1138,20 @@ document.querySelectorAll('nav button').forEach(b => b.onclick = () => {
   b.classList.add('on'); $('#' + b.dataset.tab).classList.add('on');
   if (b.dataset.tab === 'events' && S.unread && !$('#evlist').hidden){ S.unread = 0; save(); setTimeout(render, 1500); }
 });
-$('#refresh').onclick = refresh;
+$('#refresh').onclick = () => refresh();
+$('#full-refresh').onclick = () => { document.querySelector('nav [data-tab=events]').click(); refresh({ full: true }); };
+// 設定頁：帳號、公司以外的區塊預設收起，記住展開狀態
+(function setupFold(){
+  const open = S.foldOpen || {};
+  document.querySelectorAll('#backup > .card').forEach((c, i) => {
+    const t = c.querySelector(':scope > .t'); if (!t) return;
+    const key = c.id || 'card' + i;
+    c.classList.add('fold');
+    const defOpen = c.id === 'acct-card' || c.id === 'co-card';
+    if (!(key in open ? open[key] : defOpen)) c.classList.add('shut');
+    t.addEventListener('click', () => { c.classList.toggle('shut'); (S.foldOpen ||= {})[key] = !c.classList.contains('shut'); saveLocal(); });
+  });
+})();
 document.addEventListener('input', e => {
   if (e.target.id === 'hist-q'){ S.histQ = e.target.value; const L = $('#hist-list'); if (L) L.innerHTML = histListHtml(); }
 });
@@ -1043,7 +1215,7 @@ function cardFor(r){
 function typeOk(type, want){ return !want || (want === '招標' ? isFormal(type) : type === want); }
 function dateFrom(days){ if (!+days) return ''; const d = new Date(Date.now() - days * 86400000); return `${d.getFullYear()}${String(d.getMonth()+1).padStart(2,'0')}${String(d.getDate()).padStart(2,'0')}`; }
 const LIST_COLS = ['領投開標:截止投標', '招標資料:招標狀態', '招標資料:新增公告傳輸次數', '標案內容:公開閱覽日期'];
-const failMsg = e => `<div class="empty">查詢失敗：${esc(e.message)}<br>如果一直失敗，到「設定」填入免費的歐噴 API token 可提高查詢上限。</div>`;
+const failMsg = e => `<div class="empty">${esc(friendlyErr(e))}<br>如果一直失敗，到「設定」填入免費的歐噴 API token 可提高查詢上限。</div>`;
 
 function filterAndSortRecs(){
   const bSpec = !$('#filters').hidden ? $('#f_budget').value : '';
@@ -1162,7 +1334,7 @@ async function search(more){
     if (from) params.date_from = from;
     params['columns[]'] = LIST_COLS;
     let ret;
-    try { ret = await api('/api/listbyunit', params); } catch(e){ if (more){ PAGE--; moreBox.innerHTML = `<span class="m">載入失敗：${esc(e.message)}</span>`; } else box.innerHTML = failMsg(e); return; }
+    try { ret = await api('/api/listbyunit', params); } catch(e){ if (more){ PAGE--; moreBox.innerHTML = `<span class="m">載入失敗：${esc(friendlyErr(e))}</span>`; } else box.innerHTML = failMsg(e); return; }
     const recs = (ret.records || []).filter(r => typeOk(r.brief?.type, want) && kwOk(r));
     const seen = new Set(SEARCH_STATE.recs.map(r => r.date + '/' + r.filename));
     recs.forEach(r => { const k = r.date + '/' + r.filename; if (!seen.has(k)){ seen.add(k); SEARCH_STATE.recs.push(r); } });
@@ -1182,7 +1354,7 @@ async function search(more){
   // 標案名稱 / 廠商 / 統編
   const path = { name: 'searchbycompanyname', id: 'searchbycompanyid', title: 'searchbytitle' }[MODE];
   let ret;
-  try { ret = await api('/api/' + path, { query: q, page: PAGE, ...(MODE === 'title' ? { 'columns[]': LIST_COLS } : {}) }); } catch(e){ if (more){ PAGE--; moreBox.innerHTML = `<span class="m">載入失敗：${esc(e.message)}</span>`; } else box.innerHTML = failMsg(e); return; }
+  try { ret = await api('/api/' + path, { query: q, page: PAGE, ...(MODE === 'title' ? { 'columns[]': LIST_COLS } : {}) }); } catch(e){ if (more){ PAGE--; moreBox.innerHTML = `<span class="m">載入失敗：${esc(friendlyErr(e))}</span>`; } else box.innerHTML = failMsg(e); return; }
   let recs = ret.records || [];
   if (MODE === 'title') recs = recs.filter(r => typeOk(r.brief?.type, want) && kwOk(r) && (!from || String(r.date) >= from));
   if (!more){
@@ -1599,7 +1771,7 @@ async function openTender(u, j, date){
   let recs = tenderCache.get(u + '|' + j);
   if (!recs){
     try { recs = (await api('/api/tender', { unit_id: u, job_number: j })).records || []; tenderCache.set(u + '|' + j, recs); }
-    catch(e){ body.innerHTML = `<div class="empty">讀取失敗：${esc(e.message)}<br><a href="${tlink(u, j)}" target="_blank" rel="noopener">改用 g0v 檢視頁 ↗</a></div>`; return; }
+    catch(e){ body.innerHTML = `<div class="empty">讀取失敗：${esc(friendlyErr(e))}<br><a href="${tlink(u, j)}" target="_blank" rel="noopener">改用 g0v 檢視頁 ↗</a></div>`; return; }
   }
   if (tok !== SHEET_TOK) return;
   if (!recs.length){ body.innerHTML = '<div class="empty">查無公告資料</div>'; return; }
@@ -1886,7 +2058,7 @@ async function openVendor(id, name, forceRefresh){
       if (H.name && H.name !== key) vendorCache.set(H.name, H);
       vCacheSet(key, H);
       if (H.name && H.name !== key) vCacheSet(H.name, H);
-    } catch(e){ if (tok === SHEET_TOK) body.innerHTML = `<div class="empty">讀取失敗：${esc(e.message)}</div>`; return; }
+    } catch(e){ if (tok === SHEET_TOK) body.innerHTML = `<div class="empty">讀取失敗：${esc(friendlyErr(e))}</div>`; return; }
   }
   if (tok !== SHEET_TOK) return;
   if (!forceRefresh) VF = { role: '', year: '', kw: '' };
@@ -2079,7 +2251,7 @@ async function buildRecs(force){
     .map(x => ({ u: x.r.unit_id, j: x.r.job_number, date: x.r.date, type: x.r.brief?.type, title: x.r.brief?.title, unit: x.r.unit_name, score: x.score, why: x.why, budget: x.budget, deadline: x.deadline, ri: roundInfo(x.r.brief?.type, x.r.detail), vp: x.r.detail?.['標案內容:公開閱覽日期'] || '' }));
   const oldKeys = new Set((S.recs?.items || []).map(x => x.u + '|' + x.j));
   list.forEach(x => x.fresh = S.recs ? !oldKeys.has(x.u + '|' + x.j) : false);
-  S.recs = { built: new Date().toISOString(), days, scanned: cand.size, items: list }; save();
+  S.recs = { built: new Date().toISOString(), days, scanned: cand.size, items: list }; save(); cloudPushRecs();
   renderRecs();
 }
 let recBusy = false;
@@ -2088,7 +2260,7 @@ async function runRecs(force){
   let err = null;
   try { await buildRecs(force); } catch(e){ err = e; }
   recBusy = false;
-  renderRecs(err ? `<span style="color:var(--no)">${esc(err.message)}</span>` : undefined);
+  renderRecs(err ? `<span style="color:var(--no)">${esc(friendlyErr(err))}</span>` : undefined);
 }
 function renderRecs(status){
   const box = $('#recbox'), P = S.profile, R = S.recs;
@@ -2173,7 +2345,7 @@ async function findCompanyById(){
     if (!name){ msg.textContent = '採購網資料裡找不到這個統編，請直接輸入公司全名'; msg.style.color = 'var(--no)'; return; }
     $('#co-name').value = name;
     msg.textContent = `找到：${name}（共 ${r.total_records} 筆相關公告）`; msg.style.color = 'var(--ok)';
-  } catch(e){ msg.textContent = '查詢失敗：' + e.message; msg.style.color = 'var(--no)'; }
+  } catch(e){ msg.textContent = '查詢失敗：' + friendlyErr(e); msg.style.color = 'var(--no)'; }
 }
 function useCompany(c){
   // 每家公司的分析結果分開保存，切換回來不用重算
@@ -2219,7 +2391,7 @@ function renderFresh(){
   if (!F){ el.className = 'fresh'; el.innerHTML = '<span class="m">檢查資料日期中…</span>'; return; }
   if (F.error){
     el.className = 'fresh warn';
-    el.innerHTML = `⚠ 目前連不到資料來源（${esc(F.error)}），新的標案可能查不到。請先到 <a href="https://web.pcc.gov.tw/" target="_blank" rel="noopener">政府電子採購網</a> 手動查詢。`;
+    el.innerHTML = !navigator.onLine ? '📴 目前沒有網路，先顯示上次抓到的資料；連上網路後按「立即更新」。' : `⚠ 暫時連不到資料來源（${esc(friendlyErr(F.error))}），先顯示上次的資料。急著查的話可以到 <a href="https://web.pcc.gov.tw/" target="_blank" rel="noopener">政府電子採購網</a> 手動查詢。`;
     return;
   }
   const latest = new Date(F.latest), lag = workdaysBetween(latest, new Date());
@@ -2273,9 +2445,9 @@ function syncedState(){
   const d = JSON.parse(exportData()), kw = {};
   for (const [k, v] of Object.entries(S.profiles || {})) if (v && ((v.kwOff || []).length || (v.kwExtra || []).length)) kw[k] = { kwOff: v.kwOff || [], kwExtra: v.kwExtra || [] };
   if (S.company?.name) kw[coKey(S.company)] = { kwOff: S.kwOff || [], kwExtra: S.kwExtra || [] };
-  return { company: d.company || { id: '', name: '' }, companies: d.companies || [], customPresets: d.customPresets || [], hideDefaultPresets: !!d.hideDefaultPresets, vendors: d.vendors, tenders: d.tenders, kw, recHidden: S.recHidden || [], recDays: S.recDays || 14, recType: S.recType || '', recSort: S.recSort || '', autoArchive: S.autoArchive || {} };
+  return { company: d.company || { id: '', name: '' }, companies: d.companies || [], customPresets: d.customPresets || [], hideDefaultPresets: !!d.hideDefaultPresets, vendors: d.vendors, tenders: d.tenders, kw, recHidden: S.recHidden || [], recDays: S.recDays || 14, recType: S.recType || '', recSort: S.recSort || '', autoArchive: S.autoArchive || {}, token: S.token || '' };
 }
-function normSynced(d){ return { company: d.company || { id: '', name: '' }, companies: d.companies || [], customPresets: d.customPresets || [], hideDefaultPresets: !!d.hideDefaultPresets, vendors: d.vendors || [], tenders: d.tenders || [], kw: d.kw || {}, recHidden: d.recHidden || [], recDays: d.recDays || 14, recType: d.recType || '', recSort: d.recSort || '', autoArchive: d.autoArchive || {} }; }
+function normSynced(d){ return { company: d.company || { id: '', name: '' }, companies: d.companies || [], customPresets: d.customPresets || [], hideDefaultPresets: !!d.hideDefaultPresets, vendors: d.vendors || [], tenders: d.tenders || [], kw: d.kw || {}, recHidden: d.recHidden || [], recDays: d.recDays || 14, recType: d.recType || '', recSort: d.recSort || '', autoArchive: d.autoArchive || {}, token: d.token || '' }; }
 function mergeSynced(base, add){
   const r = normSynced(JSON.parse(JSON.stringify(base))), a = normSynced(add);
   const vk = v => v.id || v.name, tk = t => t.unit_id + '|' + t.job_number, pk = p => p.id || p.name;
@@ -2286,6 +2458,7 @@ function mergeSynced(base, add){
   if (!r.company?.name) r.company = a.company;
   for (const [k, v] of Object.entries(a.kw)) r.kw[k] = r.kw[k] ? { kwOff: [...new Set([...r.kw[k].kwOff, ...v.kwOff])], kwExtra: [...new Set([...r.kw[k].kwExtra, ...v.kwExtra])] } : v;
   r.recHidden = [...new Set([...r.recHidden, ...a.recHidden])].slice(-500);
+  r.token = r.token || a.token;
   return r;
 }
 function applySynced(d){
@@ -2305,7 +2478,7 @@ function applySynced(d){
     S.customPresets = d.customPresets || [];
     S.hideDefaultPresets = !!d.hideDefaultPresets;
     for (const [k, v] of Object.entries(d.kw)){ if ((S.profiles ||= {})[k]) Object.assign(S.profiles[k], v); if (k === coKey(S.company)){ S.kwOff = v.kwOff; S.kwExtra = v.kwExtra; } }
-    S.recHidden = d.recHidden; S.recDays = d.recDays; S.autoArchive = d.autoArchive; if (d.recType) S.recType = d.recType; if (d.recSort) S.recSort = d.recSort;
+    S.recHidden = d.recHidden; S.recDays = d.recDays; S.autoArchive = d.autoArchive; S.token = d.token; if ($('#tok')) $('#tok').value = S.token; if (d.recType) S.recType = d.recType; if (d.recSort) S.recSort = d.recSort;
     saveLocal(); render(); renderCompany(); renderPresets(); renderCustomPresets(); try { renderRecs(); } catch(e){}
     S.tenders.filter(t => !t.last).forEach(t => trackNow(t.unit_id, t.job_number));
   } finally { CLOUD.applying = false; }
@@ -2313,8 +2486,26 @@ function applySynced(d){
 function cloudRef(){ const { F, db } = CLOUD.fb; return F.doc(db, 'users', CLOUD.user.uid); }
 async function cloudPush(json){
   const { F } = CLOUD.fb;
-  await F.setDoc(cloudRef(), { data: json, updated: F.serverTimestamp(), device: S.device, v: 1 });
+  await F.setDoc(cloudRef(), { data: json, updated: F.serverTimestamp(), device: S.device, v: 1 }, { merge: true });
   S.cloudBase = hashStr(json); saveLocal(); CLOUD.synced = new Date(); CLOUD.err = '';
+}
+// 推薦分析結果另存一欄，其他裝置不用再跑一次
+async function cloudPushRecs(){
+  if (!CLOUD.user || !CLOUD.fb || !S.recs || !S.company?.name || !S.cloudBase) return;
+  let j = JSON.stringify({ co: coKey(S.company), recs: S.recs, profile: S.profile });
+  if (j.length > 400000) j = JSON.stringify({ co: coKey(S.company), recs: S.recs });
+  if (j.length > 400000) return;
+  try { await CLOUD.fb.F.setDoc(cloudRef(), { recs: j, recsAt: S.recs.built }, { merge: true }); CLOUD.recsAt = S.recs.built; } catch(e){}
+}
+function applyCloudRecs(x){
+  if (!x?.recs || !x.recsAt || x.recsAt === CLOUD.recsAt) return;
+  if (S.recs?.built && x.recsAt <= S.recs.built) return;
+  try {
+    const r = JSON.parse(x.recs);
+    if (r.co !== coKey(S.company)) return;
+    S.recs = r.recs; if (r.profile) S.profile = r.profile; CLOUD.recsAt = x.recsAt; saveLocal();
+    try { renderRecs(); } catch(e){}
+  } catch(e){}
 }
 // 三方比對：上次同步的版本 vs 這台 vs 雲端
 async function reconcile(remoteJson){
@@ -2355,7 +2546,7 @@ function cloudQueue(){
 }
 async function cloudPull(){
   if (!CLOUD.user) return;
-  try { const snap = await CLOUD.fb.F.getDoc(cloudRef()); await reconcile(snap.exists() ? snap.data().data : null); }
+  try { const snap = await CLOUD.fb.F.getDoc(cloudRef()); await reconcile(snap.exists() ? snap.data().data : null); if (snap.exists()) applyCloudRecs(snap.data()); }
   catch(e){ CLOUD.err = cloudErr(e); renderAcct(); }
 }
 function cloudErr(e){
@@ -2375,6 +2566,7 @@ async function onUser(u){
   await cloudPull();
   CLOUD.unsub = CLOUD.fb.F.onSnapshot(cloudRef(), snap => {
     if (snap.metadata?.hasPendingWrites || !snap.exists()) return;
+    applyCloudRecs(snap.data());
     const j = snap.data().data;
     if (hashStr(j) === S.cloudBase) return;
     reconcile(j);
@@ -2405,7 +2597,7 @@ function renderAcct(){
   }
   const st = CLOUD.err ? `<span style="color:var(--no)">${esc(CLOUD.err)}</span>` : CLOUD.busy ? '同步中…' : CLOUD.synced ? `已同步・${fmtTime(CLOUD.synced.toISOString())}` : '連線中…';
   el.innerHTML = `<p style="margin:6px 0 2px">已登入 <b>${esc(CLOUD.user.email || '')}</b></p><p class="m" style="margin:0 0 10px">${st}</p>
-    <p class="m" style="font-size:12px;margin:0 0 10px">在任何一台新增、刪除追蹤或換公司，其他台打開網頁就會自動更新。API token 不會同步。</p>
+    <p class="m" style="font-size:12px;margin:0 0 10px">在任何一台新增、刪除追蹤或換公司，其他台打開網頁就會自動更新。API token 和推薦分析結果也會同步。</p>
     <div class="row"><button class="b g" id="ac-sync">立即同步</button><span class="sp"></span><button class="b g" id="ac-pwbtn">更改密碼</button><button class="b g" id="ac-out">登出</button></div>
     <div id="ac-pwbox" hidden style="margin-top:12px;border-top:1px solid var(--line);padding-top:12px">
       <input id="ac-old" type="password" placeholder="目前的密碼" autocomplete="current-password">
@@ -2572,6 +2764,10 @@ async function checkVersion(){
 }
 checkVersion();
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') checkVersion(); });
+window.addEventListener('online', () => checkFresh(true));
+window.addEventListener('offline', () => renderFresh());
+// 離線快取：沒網路也能打開，看上次的資料
+if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
 window.addEventListener('hashchange', handleHash);
 // 打開就自動更新（距離上次超過 10 分鐘）
 if ((S.tenders.length || S.vendors.length) && (!S.lastCheck || Date.now() - new Date(S.lastCheck) > 10 * 60 * 1000)) refresh();
