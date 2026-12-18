@@ -424,6 +424,7 @@ table.mini td:not(:first-child),table.mini th:not(:first-child){text-align:right
       <p class="m">建議填寫：免費 API 沒填 token 時查詢速度受限，追蹤項目多時更新會比較慢或失敗。到 <a href="https://data.openfun.tw/user" target="_blank" rel="noopener">data.openfun.tw</a> 免費申請。</p>
       <input id="tok" type="password" autocomplete="off" placeholder="ofk_...">
       <div class="row" style="margin-top:8px"><button class="b g" id="savetok">儲存</button></div>
+      <div class="m" id="tok-msg" style="margin-top:6px;color:var(--no)"></div>
     </div>
     <div class="card m">平常「立即更新」只細查有新公告的標案；每 7 天會自動完整檢查一次。<button class="b g s" id="full-refresh" style="display:block;margin:8px 0 12px">完整重新檢查所有標案</button>資料來源：g0v／歐噴 <a href="https://pcc-api.openfun.app/" target="_blank" rel="noopener">pcc-api</a>，收集自政府電子採購網，每日更新，可能比採購網晚幾小時到一天；正式投標請以<a href="https://web.pcc.gov.tw/" target="_blank" rel="noopener">政府電子採購網</a>為準。個人、非營利使用。</div>
   </section>
@@ -436,7 +437,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
 const API = 'https://pcc-api.openfun.app';
 const VIEWER = 'https://openfunltd.github.io/pcc-viewer';
 const KEY = 'pcc_standalone_v1';
-const APP_VER = '20261218125013';
+const APP_VER = '20261218125445';
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const num = n => (n == null || n === '') ? '' : Number(n).toLocaleString('en-US');
@@ -605,7 +606,10 @@ let apiChain = Promise.resolve(), lastCall = 0;
 const GAP = 2600;
 // 歐噴 API：沒有 token 時 columns[] 最多 3 個、有 token 最多 30 個，超過就分批查再合併
 async function api(path, params){
-  const cols = params['columns[]'], max = S.token ? 30 : 3;
+  try { return await apiChunked(path, params); } catch(e){ if (e.retryNoToken) return apiChunked(path, params); throw e; }
+}
+async function apiChunked(path, params){
+  const cols = params['columns[]'], max = useTok() ? 30 : 3;
   if (!Array.isArray(cols) || cols.length <= max) return api1(path, params);
   let base = null;
   for (let i = 0; i < cols.length; i += max){
@@ -622,10 +626,18 @@ function api1(path, params){
   apiChain = p.catch(() => {});
   return p;
 }
+// token 無效或過期時，資料來源會直接拒絕連線（瀏覽器只看到「連不上」）。偵測到就先不用 token，改回不帶 token 也能用的方式
+let TOKEN_BAD = false;
+const useTok = () => !!S.token && !TOKEN_BAD;
+function tokenFailed(){
+  if (TOKEN_BAD) return; TOKEN_BAD = true;
+  toast('歐噴 token 好像無效或過期，先改用不帶 token 的方式查詢（速度較慢）。可到「設定」更新 token。');
+  const m = document.getElementById('tok-msg'); if (m) m.textContent = '⚠ 這組 token 目前無法使用（無效或已過期），已暫時停用，請到 data.openfun.tw 重新取得後貼上。';
+}
 async function apiOnce(path, params){
   const qs = new URLSearchParams();
   for (const [k, v] of Object.entries(params)) (Array.isArray(v) ? v : [v]).forEach(x => qs.append(k, x));
-  const headers = S.token ? { Authorization: 'Bearer ' + S.token } : {};
+  let headers = useTok() ? { Authorization: 'Bearer ' + S.token } : {};
   let err;
   for (let i = 0; i < 5; i++){
     const wait = lastCall + GAP * (i ? 2 * i : 1) - Date.now();
@@ -636,7 +648,10 @@ async function apiOnce(path, params){
       if (r.status === 429 || r.status >= 500) throw new Error('API 忙碌（' + r.status + '）');
       if (!r.ok){ let m = ''; try { m = (await r.json()).message || ''; } catch(e){} const e = new Error(m ? '資料來源回應：' + m.slice(0, 120) : 'HTTP ' + r.status); e.fatal = true; throw e; }
       const j = await r.json(); if (S.fresh?.error) setTimeout(markApiOk, 0); return j;
-    } catch(e){ err = e; if (e.fatal) break; if (i) setStatus(`API 忙碌，自動重試中（${i + 1}/5）…`); }
+    } catch(e){
+      err = e; if (e.fatal) break;
+      // 帶 token 卻完全連不上：多半是 token 無效或過期，改用不帶 token 的方式
+      if (headers.Authorization && e instanceof TypeError && navigator.onLine){ tokenFailed(); if (qs.getAll('columns[]').length > 3) throw Object.assign(new Error('改用不帶 token'), { retryNoToken: true }); headers = {}; i--; continue; } if (i) setStatus(`API 忙碌，自動重試中（${i + 1}/5）…`); }
   }
   throw new Error(/fetch|network|load/i.test(err?.message || '') ? '連不到資料來源（網路不通，或 API 流量限制）' : err.message);
 }
@@ -1704,7 +1719,7 @@ async function startScan(){
 }
 $('#sync-scan').onclick = startScan;
 $('#tok').value = S.token || '';
-$('#savetok').onclick = () => { S.token = $('#tok').value.trim(); save(); toast('已儲存'); };
+$('#savetok').onclick = () => { S.token = $('#tok').value.trim(); TOKEN_BAD = false; const m = $('#tok-msg'); if (m) m.textContent = ''; save(); toast(S.token ? '已儲存，下次查詢會使用這組 token' : '已清除 token'); };
 
 
 // ---------- 標案詳細資料 ----------
@@ -1909,7 +1924,7 @@ document.addEventListener('click', e => {
 const vendorCache = new Map();
 const BID_BASE = ['決標資料:總決標金額', '已公告資料:預算金額', '決標資料:決標日期'];
 // 有 token 才逐家查是否得標／決標金額；沒有 token 就從摘要判斷誰得標
-const bidCols = () => S.token ? [...BID_BASE, ...Array.from({ length: 12 }, (_, i) => [`投標廠商:投標廠商${i + 1}:是否得標`, `投標廠商:投標廠商${i + 1}:決標金額`]).flat()] : BID_BASE;
+const bidCols = () => useTok() ? [...BID_BASE, ...Array.from({ length: 12 }, (_, i) => [`投標廠商:投標廠商${i + 1}:是否得標`, `投標廠商:投標廠商${i + 1}:決標金額`]).flat()] : BID_BASE;
 function biddersOf(r){
   const c = r.brief?.companies || {}, d = r.detail || {}, B = {}, winners = new Set();
   for (const [id, keys] of Object.entries(c.id_key || {})) for (const k of keys){ const m = k.match(/^投標廠商:投標廠商(\d+):廠商代碼$/); if (m) (B[m[1]] ||= {})['廠商代碼'] = id; }
@@ -2422,7 +2437,9 @@ let freshRetryT = null, freshBusy = null;
 async function fetchJson(url, ms){
   const ctl = new AbortController(), tm = setTimeout(() => ctl.abort(), ms);
   try {
-    const res = await fetch(url, { signal: ctl.signal, headers: S.token ? { Authorization: 'Bearer ' + S.token } : {} });
+    let res;
+    try { res = await fetch(url, { signal: ctl.signal, headers: useTok() ? { Authorization: 'Bearer ' + S.token } : {} }); }
+    catch(e){ if (e.name === 'AbortError' || !useTok() || !navigator.onLine) throw e; tokenFailed(); res = await fetch(url, { signal: ctl.signal }); }
     if (!res.ok) throw new Error('HTTP ' + res.status);
     return await res.json();
   } catch(e){ throw e.name === 'AbortError' ? new Error('逾時') : e; }
