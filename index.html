@@ -436,7 +436,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
 const API = 'https://pcc-api.openfun.app';
 const VIEWER = 'https://openfunltd.github.io/pcc-viewer';
 const KEY = 'pcc_standalone_v1';
-const APP_VER = '20261217231728';
+const APP_VER = '20261218125013';
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const num = n => (n == null || n === '') ? '' : Number(n).toLocaleString('en-US');
@@ -635,7 +635,7 @@ async function apiOnce(path, params){
       const r = await fetch(`${API}${path}?${qs}`, { headers });
       if (r.status === 429 || r.status >= 500) throw new Error('API 忙碌（' + r.status + '）');
       if (!r.ok){ let m = ''; try { m = (await r.json()).message || ''; } catch(e){} const e = new Error(m ? '資料來源回應：' + m.slice(0, 120) : 'HTTP ' + r.status); e.fatal = true; throw e; }
-      return await r.json();
+      const j = await r.json(); if (S.fresh?.error) setTimeout(markApiOk, 0); return j;
     } catch(e){ err = e; if (e.fatal) break; if (i) setStatus(`API 忙碌，自動重試中（${i + 1}/5）…`); }
   }
   throw new Error(/fetch|network|load/i.test(err?.message || '') ? '連不到資料來源（網路不通，或 API 流量限制）' : err.message);
@@ -834,6 +834,11 @@ async function refresh(opts = {}){
   const btn = $('#refresh'), bar = $('#bar'), fill = bar.querySelector('i');
   btn.disabled = true; btn.textContent = '更新中…'; bar.style.display = 'block'; fill.style.width = '0';
   await checkFresh(true);
+  if (S.fresh?.error){
+    busy = false; btn.disabled = false; btn.textContent = '立即更新'; bar.style.display = 'none';
+    toast('資料來源暫時連不上，先保留上次的資料，稍後會自動再試');
+    return;
+  }
   const active = S.tenders.filter(t => !t.archived);
   let targets = active, scan = null;
   if (!opts.full){
@@ -2393,7 +2398,10 @@ function renderFresh(){
   if (!F){ el.className = 'fresh'; el.innerHTML = '<span class="m">檢查資料日期中…</span>'; return; }
   if (F.error){
     el.className = 'fresh warn';
-    el.innerHTML = !navigator.onLine ? '📴 目前沒有網路，先顯示上次抓到的資料；連上網路後按「立即更新」。' : `⚠ 暫時連不到資料來源（${esc(friendlyErr(F.error))}），先顯示上次的資料。急著查的話可以到 <a href="https://web.pcc.gov.tw/" target="_blank" rel="noopener">政府電子採購網</a> 手動查詢。`;
+    const mins = F.since ? Math.round((Date.now() - new Date(F.since)) / 60000) : 0;
+    el.innerHTML = F.retrying ? '⏳ 正在重新連線資料來源…' : !navigator.onLine ? '📴 目前沒有網路，先顯示上次抓到的資料，連上網路後會自動更新。' :
+      `⚠ 資料來源暫時連不上${mins >= 5 ? `（已 ${mins} 分鐘）` : ''}，先顯示上次的資料，每 2 分鐘會自動再試。 <button class="b g s" id="fresh-retry" style="padding:2px 10px">重試</button>${mins >= 30 ? `<br>急著查的話可以到 <a href="https://web.pcc.gov.tw/" target="_blank" rel="noopener">政府電子採購網</a> 手動查詢。` : ''}`;
+    $('#fresh-retry')?.addEventListener('click', () => checkFresh(true));
     return;
   }
   const latest = new Date(F.latest), lag = workdaysBetween(latest, new Date());
@@ -2403,24 +2411,56 @@ function renderFresh(){
     el.innerHTML = `⚠ 資料只更新到 ${label}，已經 ${lag} 個上班日沒有新資料（遇到連假可能是正常的）。資料來源可能暫停，最近的新標案請到 <a href="https://web.pcc.gov.tw/" target="_blank" rel="noopener">政府電子採購網</a> 手動確認。`;
   } else {
     el.className = 'fresh';
-    el.innerHTML = `<i></i>資料最新到 ${label}${lag ? `（${lag} 個上班日前）` : ''}・${fmtTime(F.checked)} 檢查`;
+    el.innerHTML = `<i></i>資料最新到 ${label}${lag ? `（${lag} 個上班日前）` : ''}・${fmtTime(F.checked)} 檢查${F.backup ? '（備援確認）' : ''}`;
   }
+}
+// 資料來源檢查（含備援）：
+// 1. getinfo 最多試 3 次（間隔 3、8 秒），每次最多等 12 秒
+// 2. 都失敗就改用另一個查詢（標題搜尋）確認資料來源是否還活著，並從結果推估資料日期
+// 3. 還是不行才顯示警告，保留上次資料，並每 2 分鐘自動再試；網路恢復、切回畫面時也會馬上再試
+let freshRetryT = null, freshBusy = null;
+async function fetchJson(url, ms){
+  const ctl = new AbortController(), tm = setTimeout(() => ctl.abort(), ms);
+  try {
+    const res = await fetch(url, { signal: ctl.signal, headers: S.token ? { Authorization: 'Bearer ' + S.token } : {} });
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    return await res.json();
+  } catch(e){ throw e.name === 'AbortError' ? new Error('逾時') : e; }
+  finally { clearTimeout(tm); }
+}
+async function probeFresh(){
+  let err;
+  for (const w of [0, 3000, 8000]){
+    if (w) await sleep(w);
+    try { const r = await fetchJson(`${API}/api/getinfo`, 12000); if (r['最新資料時間']) return { latest: r['最新資料時間'] }; err = new Error('回應格式不對'); }
+    catch(e){ err = e; if (!navigator.onLine) break; }
+  }
+  // 備援：用標題搜尋確認資料來源還活著，取最新一筆的日期
+  if (navigator.onLine) try {
+    const r = await fetchJson(`${API}/api/searchbytitle?query=${encodeURIComponent('工程')}&page=1`, 15000);
+    const d = Math.max(...(r.records || []).map(x => +x.date || 0));
+    if (d > 19990000){ const ds = String(d); return { latest: `${ds.slice(0, 4)}-${ds.slice(4, 6)}-${ds.slice(6, 8)}T00:00:00+08:00`, backup: true }; }
+  } catch(e){}
+  throw err || new Error('連不上資料來源');
 }
 async function checkFresh(force){
   if (!force && S.fresh && !S.fresh.error && Date.now() - new Date(S.fresh.checked) < 3600000){ renderFresh(); return; }
-  try {
-    let r, err;
-    for (let i = 0; i < 2 && !r; i++){
-      try { const ctl = new AbortController(), tm = setTimeout(() => ctl.abort(), 10000); const res = await fetch(`${API}/api/getinfo`, { signal: ctl.signal, headers: S.token ? { Authorization: 'Bearer ' + S.token } : {} }); clearTimeout(tm); if (!res.ok) throw new Error('HTTP ' + res.status); r = await res.json(); }
-      catch(e){ err = e.name === 'AbortError' ? new Error('逾時') : e; if (!i) await sleep(4000); }
+  if (freshBusy) return freshBusy;
+  freshBusy = (async () => {
+    if (S.fresh?.error){ S.fresh.retrying = true; renderFresh(); }
+    try { const r = await probeFresh(); S.fresh = { ...r, checked: new Date().toISOString() }; clearTimeout(freshRetryT); }
+    catch(e){
+      S.fresh = { error: e.message, checked: new Date().toISOString(), since: S.fresh?.error ? S.fresh.since : new Date().toISOString(), lastOk: S.fresh?.latest || S.fresh?.lastOk };
+      clearTimeout(freshRetryT);
+      freshRetryT = setTimeout(() => { if (document.visibilityState === 'visible') checkFresh(true); }, 120000);
     }
-    if (!r) throw err;
-    const t = r['最新資料時間'];
-    if (!t) throw new Error('回應格式不對');
-    S.fresh = { latest: t, checked: new Date().toISOString() };
-  } catch(e){ S.fresh = { error: e.message, checked: new Date().toISOString() }; }
-  save(); renderFresh();
+    saveLocal(); renderFresh();
+  })();
+  try { await freshBusy; } finally { freshBusy = null; }
 }
+// 資料來源恢復時，順便清掉警告（例如其他查詢成功了）
+function markApiOk(){ if (S.fresh?.error){ clearTimeout(freshRetryT); checkFresh(true); } }
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && S.fresh?.error) checkFresh(true); });
 renderFresh(); checkFresh();
 // 第一次使用歷史標案：已決標、已放棄的追蹤標案移過去
 if (!S.archInit){
@@ -2766,7 +2806,7 @@ async function checkVersion(){
 }
 checkVersion();
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') checkVersion(); });
-window.addEventListener('online', () => checkFresh(true));
+window.addEventListener('online', () => setTimeout(() => checkFresh(true), 1500));
 window.addEventListener('offline', () => renderFresh());
 // 離線快取：沒網路也能打開，看上次的資料
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
