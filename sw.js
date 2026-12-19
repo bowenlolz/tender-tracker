@@ -1,6 +1,6 @@
 // 標案追蹤：僅快取本站範圍內的靜態檔案；API 和 Firebase 直接連線。
-const CACHE = 'tt-cache-v2';
-const ASSETS = ['./index.html', './jsqr.min.js', './manifest.webmanifest', './icon-192.png', './icon-512.png', './apple-touch-icon.png'];
+const CACHE = 'tt-cache-v3';
+const ASSETS = ['./index.html', './jsqr.min.js', './qrcode.min.js', './manifest.webmanifest', './icon-192.png', './icon-512.png', './apple-touch-icon.png'];
 const scope = new URL(self.registration.scope);
 const page = new URL('./index.html', scope).href;
 const assets = new Set(ASSETS.map(p => new URL(p, scope).href));
