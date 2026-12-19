@@ -270,6 +270,8 @@ details.more .menu button.danger{color:var(--no)}
 #backup .card.fold.shut>.t::after{transform:rotate(-90deg)}
 #backup .card.fold.shut>:not(.t){display:none}
 #backup .card.fold:not(.shut)>.t{margin-bottom:8px}
+label.ck-row{display:flex;gap:8px;align-items:center;margin:6px 0;font-size:14.5px}
+label.ck-row input{width:18px;height:18px;margin:0;flex:none}
 /* ---- 移到歷史時選結果 ---- */
 .pick-wrap{position:fixed;inset:0;z-index:60;background:rgba(15,23,42,.45);display:flex;align-items:center;justify-content:center;padding:16px}
 .pick{background:var(--card);color:var(--ink);border-radius:16px;padding:18px;width:min(380px,100%);box-shadow:0 12px 40px rgba(0,0,0,.25)}
@@ -433,6 +435,12 @@ table.mini td:not(:first-child),table.mini th:not(:first-child){text-align:right
         </div>
       </div>
     </div>
+    <div class="card" id="arch-card">
+      <div class="t">歷史標案</div>
+      <p class="m" style="margin:4px 0 8px">符合條件時，追蹤中的標案會自動移到「標案 → 歷史標案」，並依決標公告判斷已得標、未得標或未投標。</p>
+      <label class="ck-row"><input type="checkbox" id="aa-award"> 追蹤中的標案出現決標公告時</label>
+      <label class="ck-row"><input type="checkbox" id="aa-drop"> 備標階段改成「放棄／未得標」時</label>
+    </div>
     <div class="card" id="notify-card">
       <div class="t">標案通知</div>
       <p class="m">開啟網頁時，每 60 分鐘自動檢查追蹤標案與廠商。可選擇接收系統通知（新公告及 3 天內截標提醒）；關閉網站後不會背景推播。</p>
@@ -471,7 +479,7 @@ table.mini td:not(:first-child),table.mini th:not(:first-child){text-align:right
 const API = 'https://pcc-api.openfun.app';
 const VIEWER = 'https://openfunltd.github.io/pcc-viewer';
 const KEY = 'pcc_standalone_v1';
-const APP_VER = '20261220005649';
+const APP_VER = '20261220013706';
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const num = n => (n == null || n === '') ? '' : Number(n).toLocaleString('en-US');
@@ -690,7 +698,7 @@ let S = load();
 
 // ---------- API ----------
 // 免費 API 有流量限制（約每 2–3 秒一次），所以所有查詢排隊、一次一個、間隔送出，失敗自動重試
-let apiChain = Promise.resolve(), lastCall = 0;
+let lastCall = 0;
 const GAP = 2600;
 // ---------- 限流處理 ----------
 // 歐噴對「訪客」（沒帶 token）有流量限制，超過會回 429。這個回應少了跨網站標頭，
@@ -739,17 +747,22 @@ async function apiChunked(path, params){
   }
   return base;
 }
-function api1(path, params){
-  const run = () => apiOnce(path, params);
-  const p = apiChain.then(run, run);
-  apiChain = p.catch(() => {});
-  return p;
+// 排隊送出：訪客一次一個、間隔 2.6 秒；token 確認有效後，同時 3 個、間隔 0.25 秒（帶 token 不受訪客限流）
+let TOKEN_OK = false, inFlight = 0;
+const waiters = [];
+const fastMode = () => useTok() && TOKEN_OK && !inBackoff();
+const maxParallel = () => fastMode() ? 3 : 1;
+async function acquireSlot(){ while (inFlight >= maxParallel()) await new Promise(r => waiters.push(r)); inFlight++; }
+function releaseSlot(){ inFlight--; const w = waiters.splice(0); w.forEach(f => f()); }
+async function api1(path, params){
+  await acquireSlot();
+  try { return await apiOnce(path, params); } finally { releaseSlot(); }
 }
 // token 無效或過期時，資料來源會直接拒絕連線（瀏覽器只看到「連不上」）。偵測到就先不用 token，改回不帶 token 也能用的方式
 let TOKEN_BAD = false;
 const useTok = () => !!S.token && !TOKEN_BAD;
 function tokenFailed(){
-  if (TOKEN_BAD) return; TOKEN_BAD = true;
+  TOKEN_OK = false; if (TOKEN_BAD) return; TOKEN_BAD = true;
   toast('歐噴 token 好像無效或過期，先改用不帶 token 的方式查詢（速度較慢）。可到「設定」更新 token。');
   const m = document.getElementById('tok-msg'); if (m) m.textContent = '⚠ 這組 token 目前無法使用（無效或已過期），已暫時停用，請到 data.openfun.tw 重新取得後貼上。';
 }
@@ -760,13 +773,14 @@ async function apiOnce(path, params){
   let err, droppedTok = false;
   for (let i = 0; i < 3; i++){
     if (inBackoff()) throw limitedErr();
-    const wait = lastCall + GAP * (i ? 2 * i : 1) - Date.now();
+    const gap = fastMode() ? 250 : GAP;
+    let wait = lastCall + gap * (i ? 2 * i : 1) - Date.now();
+    lastCall = Math.max(Date.now(), lastCall + gap * (i ? 2 * i : 1)); // 先佔好時間，平行時才不會擠在一起
     if (wait > 0) await sleep(wait);
-    lastCall = Date.now();
     try {
       if (!navigator.onLine) throw Object.assign(new Error('目前沒有網路'), { fatal: true });
       const { response: r, data: j } = await timedJson(`${API}${path}?${qs}`, headers);
-      if (r.status === 429){ setLimited(); throw limitedErr(); }
+      if (r.status === 429){ TOKEN_OK = false; setLimited(); throw limitedErr(); }
       if (r.status >= 500) throw new Error('API 忙碌（' + r.status + '）');
       if (headers.Authorization && (r.status === 401 || r.status === 403)){
         tokenFailed(); if (qs.getAll('columns[]').length > 3) throw Object.assign(new Error('改用不帶 token'), { retryNoToken: true, fatal: true });
@@ -776,6 +790,7 @@ async function apiOnce(path, params){
       if (!r.ok) throw Object.assign(new Error(j?.message ? '資料來源回應：' + String(j.message).slice(0, 120) : 'HTTP ' + r.status), { fatal: true });
       // 不帶 token 才成功 → 確定是 token 的問題
       if (droppedTok) tokenFailed();
+      if (headers.Authorization) TOKEN_OK = true;
       clearLimited(); if (S.fresh?.error) setTimeout(markApiOk, 0);
       return j;
     } catch(e){
@@ -874,7 +889,15 @@ async function checkVendor(v, newEvents){
   v.last = { total: ret.total_records, awards: awards.length, won: won.length, wonAmount: won.reduce((a, x) => a + (x.amount || 0), 0), recent: recent.slice(0, 50) };
 }
 
-async function checkTender(t, newEvents){
+// 同一件標案正在查時（例如剛加入追蹤又按了更新），共用同一次查詢，不重複打 API
+const CHECKING = new Map();
+function checkTender(t, newEvents){
+  const k = t.unit_id + '|' + t.job_number;
+  if (CHECKING.has(k)) return CHECKING.get(k);
+  const p = checkTenderRaw(t, newEvents).finally(() => CHECKING.delete(k));
+  CHECKING.set(k, p); return p;
+}
+async function checkTenderRaw(t, newEvents){
   const firstRun = !t.seen?.length; t.seen ||= []; t.linked ||= [];
   const seen = new Set(t.seen);
   const ret = await api('/api/tender', { unit_id: t.unit_id, job_number: t.job_number });
@@ -1027,12 +1050,18 @@ async function refresh(opts = {}){
   const jobs = [...targets.map(t => ['t', t]), ...vTargets.map(v => ['v', v])];
   const prevSt = new Map(S.tenders.map(t => [t, t.last?.status]));
   const newEvents = [], errors = [];
-  let done = 0;
-  for (const [k, x] of jobs){
-    try { k === 't' ? await checkTender(x, newEvents) : await checkVendor(x, newEvents); x.error = ''; }
-    catch(e){ x.error = friendlyErr(e); errors.push(x); }
-    fill.style.width = (++done / jobs.length * 100) + '%'; btn.textContent = `更新中 ${done}/${jobs.length}`;
-  }
+  let done = 0, next = 0;
+  // 有效 token 時同時查 3 件；每查完 5 件先更新畫面，不用等全部跑完才看到結果
+  const worker = async () => {
+    while (next < jobs.length){
+      const [k, x] = jobs[next++];
+      try { k === 't' ? await checkTender(x, newEvents) : await checkVendor(x, newEvents); x.error = ''; }
+      catch(e){ x.error = friendlyErr(e); errors.push(x); }
+      fill.style.width = (++done / jobs.length * 100) + '%'; btn.textContent = `更新中 ${done}/${jobs.length}`;
+      if (done % 5 === 0 && done < jobs.length) render();
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(maxParallel(), jobs.length || 1) }, worker));
   const now = new Date();
   newEvents.forEach(e => { e.found = now.toISOString(); e.fresh = true; });
   if (!S.unread) S.events.forEach(e => e.fresh = false);
@@ -1121,12 +1150,7 @@ function histView(){
   const all = S.tenders.filter(t => t.archived), f = S.histFilter || '', cnt = {};
   all.forEach(t => { const k = outcomeOf(t).k; cnt[k] = (cnt[k] || 0) + 1; });
   const chips = HIST_F.filter(c => !c.k || cnt[c.k] || f === c.k).map(c => `<button data-hf="${c.k}" class="${f === c.k ? 'cur' : ''}">${c.label} ${c.k ? cnt[c.k] || 0 : all.length}</button>`).join('');
-  return `<div class="card" style="padding:10px 14px">
-      <div class="m" style="margin-bottom:4px">自動移到歷史標案</div>
-      <label style="display:flex;gap:8px;align-items:center;margin:4px 0;font-size:14.5px"><input type="checkbox" id="aa-award" style="width:18px;height:18px;margin:0;flex:none" ${autoOn('award') ? 'checked' : ''}> 追蹤中的標案出現決標公告時</label>
-      <label style="display:flex;gap:8px;align-items:center;margin:4px 0;font-size:14.5px"><input type="checkbox" id="aa-drop" style="width:18px;height:18px;margin:0;flex:none" ${autoOn('drop') ? 'checked' : ''}> 備標階段改成「放棄／未得標」時</label>
-      <div class="m" style="font-size:12.5px;margin-top:4px">歷史標案不會再自動更新，移回追蹤後會恢復。</div>
-    </div>
+  return `<p class="m" style="margin:0 0 8px;font-size:12.5px">歷史標案在決標前仍會追蹤結果；自動移入的條件在「設定 → 歷史標案」。</p>
     ${histStats()}
     <div class="toolbar">
       <div class="chips" id="h-chips" style="margin:0">${chips}</div>
@@ -1157,6 +1181,7 @@ document.addEventListener('click', e => {
   document.getElementById('evseg')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
 });
 function render(){
+  if ($('#aa-award')){ $('#aa-award').checked = autoOn('award'); $('#aa-drop').checked = autoOn('drop'); }
   $('#updated').textContent = S.lastCheck ? '上次更新 ' + fmtTime(S.lastCheck) : '尚未檢查';
   const badge = $('#badge'); badge.hidden = !S.unread; badge.textContent = S.unread;
 
@@ -1953,7 +1978,7 @@ async function testToken(tok){
   const ctl = new AbortController(), tm = setTimeout(() => ctl.abort(), 15000);
   try {
     const r = await fetch(url, { headers: { Authorization: 'Bearer ' + tok }, signal: ctl.signal });
-    if (r.ok){ TOKEN_BAD = false; clearLimited(); say('✓ token 有效，已啟用：不再受訪客限流，每次可查 30 個欄位。', true); return true; }
+    if (r.ok){ TOKEN_BAD = false; TOKEN_OK = true; clearLimited(); say('✓ token 有效，已啟用：不再受訪客限流，每次可查 30 個欄位。', true); return true; }
     if (r.status === 401 || r.status === 403){
       let msg = ''; try { msg = (await r.json()).message || ''; } catch(e){}
       if (/origin/i.test(msg)){ say('✗ 這組是「前端 token」，但沒有允許本網站使用。請到 data.openfun.tw/user 把允許來源加上 ' + location.origin + '，或改申請一般 API token。'); return false; }
