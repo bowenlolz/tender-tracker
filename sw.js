@@ -1,40 +1,57 @@
-// 標案追蹤：離線快取
-// 網頁本身「先上網抓最新、失敗才用快取」，所以有網路時一定是最新版；沒網路也打得開。
-// 圖示、掃描元件等靜態檔案先用快取，背景再更新。資料來源 API、Firebase 不經過這裡。
-const CACHE = 'tt-cache-v1';
-const ASSETS = ['./', './index.html', './jsqr.min.js', './manifest.webmanifest', './icon-192.png', './icon-512.png', './apple-touch-icon.png'];
+// 標案追蹤：僅快取本站範圍內的靜態檔案；API 和 Firebase 直接連線。
+const CACHE = 'tt-cache-v2';
+const ASSETS = ['./index.html', './jsqr.min.js', './manifest.webmanifest', './icon-192.png', './icon-512.png', './apple-touch-icon.png'];
+const scope = new URL(self.registration.scope);
+const page = new URL('./index.html', scope).href;
+const assets = new Set(ASSETS.map(p => new URL(p, scope).href));
 
 self.addEventListener('install', e => {
-  e.waitUntil(caches.open(CACHE).then(c => Promise.all(ASSETS.map(u => c.add(u).catch(() => {})))).then(() => self.skipWaiting()));
+  e.waitUntil((async () => {
+    const c = await caches.open(CACHE);
+    // 主頁一定要成功，避免新版快取不完整時刪掉可用的舊版。
+    await c.add(new Request(page, { cache: 'reload' }));
+    await Promise.all([...assets].filter(u => u !== page).map(u => c.add(u).catch(() => {})));
+    await self.skipWaiting();
+  })());
 });
-
 self.addEventListener('activate', e => {
-  e.waitUntil(caches.keys().then(keys => Promise.all(keys.filter(k => k !== CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim()));
+  e.waitUntil((async () => {
+    for (const k of await caches.keys()) if (k.startsWith('tt-cache-') && k !== CACHE) await caches.delete(k);
+    await self.clients.claim();
+  })());
 });
-
 self.addEventListener('fetch', e => {
-  const req = e.request;
-  if (req.method !== 'GET') return;
-  const url = new URL(req.url);
-  if (url.origin !== self.location.origin) return;
-  const isPage = req.mode === 'navigate' || url.pathname.endsWith('/') || url.pathname.endsWith('/index.html');
-  if (isPage){
+  const req = e.request, url = new URL(req.url);
+  if (req.method !== 'GET' || url.origin !== scope.origin || !url.pathname.startsWith(scope.pathname)) return;
+  if (req.mode === 'navigate' && (url.pathname === scope.pathname || url.pathname === new URL(page).pathname)){
     e.respondWith((async () => {
+      const c = await caches.open(CACHE);
       try {
         const res = await fetch(req, { cache: 'no-cache' });
-        if (res.ok){ const c = await caches.open(CACHE); c.put('./index.html', res.clone()); }
-        return res;
-      } catch (err){
-        const c = await caches.open(CACHE);
-        return (await c.match('./index.html')) || (await c.match('./')) || Response.error();
-      }
+        if (res.ok) { await c.put(page, res.clone()); return res; }
+        return (await c.match(page)) || res;
+      } catch(err){ return (await c.match(page)) || Response.error(); }
     })());
     return;
   }
+  if (!assets.has(url.href)) return;
   e.respondWith((async () => {
     const c = await caches.open(CACHE);
-    const hit = await c.match(req, { ignoreSearch: true });
-    const net = fetch(req).then(res => { if (res.ok) c.put(req, res.clone()); return res; }).catch(() => null);
-    return hit || (await net) || Response.error();
+    const hit = await c.match(req);
+    if (hit) return hit;
+    try {
+      const res = await fetch(req);
+      if (res.ok) await c.put(req, res.clone());
+      return res;
+    } catch(e){ return Response.error(); }
+  })());
+});
+self.addEventListener('notificationclick', e => {
+  e.notification.close();
+  e.waitUntil((async () => {
+    const clients = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+    const existing = clients.find(c => c.url.startsWith(scope.href));
+    if (existing) { await existing.focus(); return; }
+    await self.clients.openWindow(scope.href);
   })());
 });
