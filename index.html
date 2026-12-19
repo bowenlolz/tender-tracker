@@ -270,6 +270,12 @@ details.more .menu button.danger{color:var(--no)}
 #backup .card.fold.shut>.t::after{transform:rotate(-90deg)}
 #backup .card.fold.shut>:not(.t){display:none}
 #backup .card.fold:not(.shut)>.t{margin-bottom:8px}
+/* ---- 移到歷史時選結果 ---- */
+.pick-wrap{position:fixed;inset:0;z-index:60;background:rgba(15,23,42,.45);display:flex;align-items:center;justify-content:center;padding:16px}
+.pick{background:var(--card);color:var(--ink);border-radius:16px;padding:18px;width:min(380px,100%);box-shadow:0 12px 40px rgba(0,0,0,.25)}
+.pick-btns{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.pick-btns .b{min-height:46px}
+select.res-sel{width:auto;padding:3px 8px;font-size:12.5px;border-radius:8px}
 /* ---- 歷史統計表 ---- */
 table.mini{width:100%;border-collapse:collapse;font-size:13.5px;margin-top:6px}
 table.mini th,table.mini td{text-align:left;padding:5px 6px;border-bottom:1px solid var(--line)}
@@ -465,7 +471,7 @@ table.mini td:not(:first-child),table.mini th:not(:first-child){text-align:right
 const API = 'https://pcc-api.openfun.app';
 const VIEWER = 'https://openfunltd.github.io/pcc-viewer';
 const KEY = 'pcc_standalone_v1';
-const APP_VER = '20261220004511';
+const APP_VER = '20261220004604';
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const num = n => (n == null || n === '') ? '' : Number(n).toLocaleString('en-US');
@@ -528,11 +534,36 @@ const STAGES = [
 const stageMeta = id => STAGES.find(x => x.id === (id || '')) || STAGES[0];
 // ---------- 歷史標案 ----------
 const AWARDED = s => /決標公告/.test(s || '') && !/無法決標/.test(s || '');
+// 移到歷史標案時問結果：已得標／未得標／未投標／先不填
+function askResult(t){
+  return new Promise(done => {
+    const wrap = document.createElement('div');
+    wrap.className = 'pick-wrap';
+    wrap.innerHTML = `<div class="pick" role="dialog" aria-modal="true" aria-label="選擇結果">
+      <div class="t">移到歷史標案</div>
+      <div class="m" style="margin:2px 0 12px">${esc(t.title || t.last?.title || t.job_number)}</div>
+      <div class="pick-btns">${RESULTS.map(r => `<button class="b ${r.k === 'won' ? '' : 'g'}" data-r="${r.k}">${r.label}</button>`).join('')}</div>
+      <div class="row" style="margin-top:10px"><button class="b g s" data-r="">先不填</button><span class="sp"></span><button class="b g s" data-r="cancel">取消</button></div></div>`;
+    const close = v => { wrap.remove(); document.removeEventListener('keydown', esck); done(v); };
+    const esck = e => { if (e.key === 'Escape') close('cancel'); };
+    wrap.addEventListener('click', e => { const b = e.target.closest('[data-r]'); if (b) close(b.dataset.r); else if (e.target === wrap) close('cancel'); });
+    document.addEventListener('keydown', esck);
+    document.body.appendChild(wrap); wrap.querySelector('[data-r]').focus();
+  });
+}
+async function archiveWithResult(t){
+  const r = await askResult(t); if (r === 'cancel') return false;
+  archiveTender(t, '手動'); if (r) t.result = r; else delete t.result;
+  if (r === 'won') t.stage = 'won';
+  return true;
+}
 function archiveTender(t, reason){ t.archived = new Date().toISOString(); t.archiveReason = reason; delete t.keep; }
 function unarchiveTender(t){ delete t.archived; delete t.archiveReason; t.keep = true; }
 const autoOn = k => (S.autoArchive || {})[k] !== false;
+const RESULTS = [{ k: 'won', label: '已得標', cls: 'ok' }, { k: 'lost', label: '未得標', cls: 'no' }, { k: 'nobid', label: '未投標', cls: '' }];
 function outcomeOf(t){
   const L = t.last || {}, me = S.company?.name;
+  const r = RESULTS.find(x => x.k === t.result); if (r) return { k: r.k, label: r.label === '已得標' ? '我們得標' : r.label, cls: r.cls };
   if (t.stage === 'won' || (me && (L.winners || []).includes(me))) return { k: 'won', label: '我們得標', cls: 'ok' };
   if (t.stage === 'bid' && AWARDED(L.status)) return { k: 'lost', label: '未得標', cls: 'no' };
   if (t.stage === 'drop') return { k: 'drop', label: '放棄／未得標', cls: 'no' };
@@ -987,7 +1018,7 @@ async function refresh(opts = {}){
   S.lastScan = { mode: scan ? 'quick' : 'full', checked: targets.length, total: active.length };
   // 追蹤期間新出現決標公告 → 自動移到歷史標案
   let nArch = 0;
-  if (autoOn('award')) S.tenders.forEach(t => { if (!t.archived && !t.keep && prevSt.get(t) && !AWARDED(prevSt.get(t)) && AWARDED(t.last?.status)){ archiveTender(t, '已決標'); nArch++; } });
+  if (autoOn('award')) S.tenders.forEach(t => { if (!t.archived && !t.keep && prevSt.get(t) && !AWARDED(prevSt.get(t)) && AWARDED(t.last?.status)){ archiveTender(t, '已決標'); const me = S.company?.name; if (me && (t.last?.winners || []).includes(me)) t.result = 'won'; else if (t.stage === 'bid') t.result = 'lost'; nArch++; } });
   save(); render();
   void notifyUpdates(newEvents);
   if (nArch) setTimeout(() => toast(`${nArch} 件標案已決標，已移到「歷史標案」`), 3000);
@@ -1009,7 +1040,7 @@ async function trackNow(u, j){
 }
 // ---------- 畫面 ----------
 function fmtTime(iso){ if (!iso) return ''; const d = new Date(iso); return `${d.getMonth()+1}/${d.getDate()} ${String(d.getHours()).padStart(2,'0')}:${String(d.getMinutes()).padStart(2,'0')}`; }
-const HIST_F = [{ k: '', label: '全部' }, { k: 'won', label: '我們得標' }, { k: 'lost', label: '未得標' }, { k: 'drop', label: '放棄／未得標' }, { k: 'other', label: '他廠得標' }, { k: 'misc', label: '其他' }];
+const HIST_F = [{ k: '', label: '全部' }, { k: 'won', label: '我們得標' }, { k: 'lost', label: '未得標' }, { k: 'nobid', label: '未投標' }, { k: 'drop', label: '放棄／未得標' }, { k: 'other', label: '他廠得標' }, { k: 'misc', label: '其他' }];
 function histItems(){
   const q = (S.histQ || '').trim().toLowerCase(), f = S.histFilter || '';
   return S.tenders.map((t, i) => ({ t, i, L: t.last || {}, o: outcomeOf(t) })).filter(x => x.t.archived)
@@ -1026,6 +1057,7 @@ function histListHtml(){
       <div class="row">
         <span class="tag ${o.cls}">${esc(o.label)}</span><span class="tag ${typeCls(status)}">${esc(status)}</span>${st && t.stage !== 'won' && t.stage !== 'drop' ? `<span class="tag">${esc(st.label)}</span>` : ''}
         <span class="sp"></span>
+        <select class="res-sel" data-res="${i}" aria-label="投標結果"><option value="">結果：自動判斷</option>${RESULTS.map(r => `<option value="${r.k}" ${t.result === r.k ? 'selected' : ''}>${r.label}</option>`).join('')}</select>
         <button class="b g s" data-unarch="${i}">移回追蹤</button>
         <details class="more"><summary aria-label="更多動作">⋯</summary><div class="menu"><button class="danger" data-del="tenders" data-i="${i}">🗑 刪除</button></div></details>
       </div>
@@ -1040,7 +1072,7 @@ function histListHtml(){
 function histStats(){
   const all = S.tenders.filter(t => t.archived).map(t => ({ t, L: t.last || {}, o: outcomeOf(t) }));
   if (all.length < 2) return '';
-  const won = all.filter(x => x.o.k === 'won'), lost = all.filter(x => x.o.k === 'lost' || x.o.k === 'drop');
+  const won = all.filter(x => x.o.k === 'won'), lost = all.filter(x => x.o.k === 'lost' || x.o.k === 'drop'), nobid = all.filter(x => x.o.k === 'nobid');
   const ratio = xs => { const v = xs.filter(x => x.L.award && x.L.budget).map(x => x.L.award / x.L.budget); return v.length ? (v.reduce((a, b) => a + b, 0) / v.length * 100).toFixed(1) + '%' : '–'; };
   const wonAmt = won.reduce((a, x) => a + (x.L.award || 0), 0);
   const byUnit = {}, rivals = {}, me = S.company?.name;
@@ -1050,7 +1082,7 @@ function histStats(){
   });
   const units = Object.entries(byUnit).sort((a, b) => b[1].length - a[1].length).slice(0, 6);
   const rv = Object.entries(rivals).sort((a, b) => b[1] - a[1]).slice(0, 6);
-  const kpi = [['歷史標案', all.length], ['我們得標', won.length, 'ok'], ['未得標／放棄', lost.length], ['得標金額', wonAmt ? money(wonAmt) : '–'], ['平均決標比', ratio(all)], ['我們的決標比', ratio(won)]];
+  const kpi = [['歷史標案', all.length], ['我們得標', won.length, 'ok'], ['未得標／放棄', lost.length], ['未投標', nobid.length], ['得標金額', wonAmt ? money(wonAmt) : '–'], ['平均決標比', ratio(all)], ['我們的決標比', ratio(won)]];
   return `<div class="card"><div class="sec">歷史統計</div>
     <div class="kpi">${kpi.map(([l, v, c]) => `<div class="${c || ''}"><b>${v}</b><span>${l}</span></div>`).join('')}</div>
     ${won.length + lost.length ? `<p class="m" style="margin:8px 0 0">有投標的案子得標率 <b>${Math.round(won.length / (won.length + lost.length) * 100)}%</b>（${won.length}／${won.length + lost.length}）</p>` : ''}
@@ -1227,7 +1259,7 @@ document.addEventListener('click', e => {
   const hf = e.target.closest('#h-chips button[data-hf]');
   if (hf){ S.histFilter = hf.dataset.hf; saveLocal(); render(); return; }
   const ar = e.target.closest('button[data-arch]');
-  if (ar){ const t = S.tenders[+ar.dataset.arch]; if (t){ archiveTender(t, '手動'); save(); render(); toast('已移到歷史標案'); } return; }
+  if (ar){ const t = S.tenders[+ar.dataset.arch]; if (t) archiveWithResult(t).then(ok => { if (ok){ save(); render(); toast('已移到歷史標案'); } }); return; }
   const ua = e.target.closest('button[data-unarch]');
   if (ua){ const t = S.tenders[+ua.dataset.unarch]; if (t){ unarchiveTender(t); save(); render(); toast('已移回追蹤中'); if (!t.last) trackNow(t.unit_id, t.job_number); } return; }
   if (e.target.id === 'h-csv'){
@@ -1262,6 +1294,7 @@ document.addEventListener('change', e => {
   if (n){ S[n.dataset.note][+n.dataset.i].note = n.value; save(); return; }
   const st = e.target.closest('select[data-stage]');
   if (st){ const t = S.tenders[+st.dataset.stage]; t.stage = st.value; stageChanged(t); save(); render(); return; }
+  if (e.target.matches('select[data-res]')){ const t = S.tenders[+e.target.dataset.res]; if (t){ if (e.target.value) t.result = e.target.value; else delete t.result; save(); render(); toast('已更新結果'); } return; }
   if (e.target.id === 'aa-award' || e.target.id === 'aa-drop'){ (S.autoArchive ||= {})[e.target.id.slice(3)] = e.target.checked; save(); toast(e.target.checked ? '已開啟自動移入' : '已關閉自動移入'); return; }
   if (e.target.id === 't-sort'){ S.tenderSort = e.target.value; saveLocal(); render(); }
 });
@@ -1686,7 +1719,7 @@ $('#results').onclick = async e => {
 
 // ---------- 備份 ----------
 const exportData = () => JSON.stringify({ app: 'pcc-tracker', v: 1, company: S.company, companies: S.companies, customPresets: S.customPresets || [], hideDefaultPresets: !!S.hideDefaultPresets, vendors: S.vendors.map(({ id, name, label, note }) => ({ id, name, label, note })),
-  tenders: S.tenders.map(({ unit_id, job_number, title, unit, note, stage, wait_formal, since, formal_found, archived, archiveReason, keep }) => ({ unit_id, job_number, title, unit, note, stage, wait_formal, since, formal_found, archived, archiveReason, keep })), autoArchive: S.autoArchive || {} });
+  tenders: S.tenders.map(({ unit_id, job_number, title, unit, note, stage, wait_formal, since, formal_found, archived, archiveReason, keep, result }) => ({ unit_id, job_number, title, unit, note, stage, wait_formal, since, formal_found, archived, archiveReason, keep, result })), autoArchive: S.autoArchive || {} });
 $('#exp').onclick = async () => { const s = exportData(); $('#io').value = s; try { await navigator.clipboard.writeText(s); toast('已複製，貼到另一台裝置'); } catch(e){ $('#io').select(); toast('請手動複製下面的文字'); } };
 $('#dl').onclick = () => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([exportData()], { type: 'application/json' })); a.download = `標案追蹤備份-${new Date().toISOString().slice(0,10)}.json`; a.click(); };
 $('#file').onchange = async e => { const f = e.target.files[0]; if (f){ $('#io').value = await f.text(); toast('已讀入，按「匯入」或「合併」'); } };
@@ -2102,8 +2135,11 @@ $('#sheet').addEventListener('click', async e => {
 $('#sheet').addEventListener('click', e => {
   const a = e.target.closest('#sh-arch, #sh-unarch'); if (!a) return;
   const t = S.tenders[+a.dataset.ti]; if (!t) return;
-  if (a.id === 'sh-arch'){ archiveTender(t, '手動'); a.replaceWith(Object.assign(document.createElement('span'), { className: 'm', textContent: '🗄 已移到歷史標案' })); toast('已移到歷史標案'); }
-  else { unarchiveTender(t); a.replaceWith(Object.assign(document.createElement('span'), { className: 'm', textContent: '✓ 已移回追蹤' })); toast('已移回追蹤中'); }
+  if (a.id === 'sh-arch'){
+    archiveWithResult(t).then(ok => { if (!ok) return; a.replaceWith(Object.assign(document.createElement('span'), { className: 'm', textContent: '🗄 已移到歷史標案' })); toast('已移到歷史標案'); save(); render(); });
+    return;
+  }
+  unarchiveTender(t); a.replaceWith(Object.assign(document.createElement('span'), { className: 'm', textContent: '✓ 已移回追蹤' })); toast('已移回追蹤中');
   save(); render();
 });
 $('#sheet').addEventListener('change', e => {
@@ -2737,7 +2773,7 @@ function applySynced(d){
   try {
     const tk = t => t.unit_id + '|' + t.job_number, vk = v => v.id || v.name;
     const oldT = new Map(S.tenders.map(t => [tk(t), t])), oldV = new Map(S.vendors.map(v => [vk(v), v]));
-    S.tenders = d.tenders.map(t => Object.assign(oldT.get(tk(t)) || {}, { note: undefined, stage: undefined, wait_formal: undefined, formal_found: undefined, archived: undefined, archiveReason: undefined, keep: undefined }, t));
+    S.tenders = d.tenders.map(t => Object.assign(oldT.get(tk(t)) || {}, { note: undefined, stage: undefined, wait_formal: undefined, formal_found: undefined, archived: undefined, archiveReason: undefined, keep: undefined, result: undefined }, t));
     S.vendors = d.vendors.map(v => Object.assign(oldV.get(vk(v)) || {}, { label: undefined, note: undefined }, v));
     if (d.company?.name && coKey(d.company) !== coKey(S.company)){
       if (S.company?.name && S.profile) (S.profiles ||= {})[coKey(S.company)] = { profile: S.profile, recs: S.recs, kwOff: S.kwOff, kwExtra: S.kwExtra };
