@@ -466,7 +466,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
 const API = 'https://pcc-api.openfun.app';
 const VIEWER = 'https://openfunltd.github.io/pcc-viewer';
 const KEY = 'pcc_standalone_v1';
-const APP_VER = '20261219233850';
+const APP_VER = '20261220001318';
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const num = n => (n == null || n === '') ? '' : Number(n).toLocaleString('en-US');
@@ -1867,14 +1867,20 @@ async function testToken(tok){
   try {
     const r = await fetch(url, { headers: { Authorization: 'Bearer ' + tok }, signal: ctl.signal });
     if (r.ok){ TOKEN_BAD = false; clearLimited(); say('✓ token 有效，已啟用：不再受訪客限流，每次可查 30 個欄位。', true); return true; }
-    if (r.status === 401 || r.status === 403){ say('✗ token 無效或已過期（資料來源回應 ' + r.status + '）。請到 data.openfun.tw/user 用「網頁申請」重新取得長期 token。'); return false; }
+    if (r.status === 401 || r.status === 403){
+      let msg = ''; try { msg = (await r.json()).message || ''; } catch(e){}
+      if (/origin/i.test(msg)){ say('✗ 這組是「前端 token」，但沒有允許本網站使用。請到 data.openfun.tw/user 把允許來源加上 ' + location.origin + '，或改申請一般 API token。'); return false; }
+      if (/scope/i.test(msg)){ say('✗ 這組 token 沒有開放採購資料（pcc-api）的使用權限，請在 data.openfun.tw/user 勾選後再試。'); return false; }
+      say('✗ token 無效或已過期（資料來源回應 ' + r.status + (msg ? '：' + msg.slice(0, 60) : '') + '）。請到 data.openfun.tw/user 用「網頁申請」重新取得長期 token。'); return false;
+    }
+    if (r.status === 429){ let msg = ''; try { msg = (await r.json()).error || ''; } catch(e){} if (msg === 'record_quota_exceeded'){ say('⏸ 這組 token 今天的資料抓取量已達會員等級上限，明天會自動恢復。'); return null; } }
     if (r.status === 429){ say('⏸ 目前這個網路被限流中，暫時無法確認 token，稍後再按「測試 token」。'); return null; }
     say('資料來源回應 ' + r.status + '，請稍後再試。'); return null;
   } catch(e){
     if (e.name === 'AbortError'){ say('資料來源回應太慢，請稍後再試。'); return null; }
     // 瀏覽器只看到「連不上」：用不帶 token 的查詢比對，判斷是 token 錯還是網路／限流
     let plainOk = false; try { const r2 = await fetch(`${API}/api/getinfo`); plainOk = r2.ok; } catch(e2){}
-    if (plainOk){ say('✗ token 無效或已過期：帶這組 token 會被資料來源拒絕，不帶反而正常。請到 data.openfun.tw/user 用「網頁申請」重新取得（網頁申請的 token 永不過期；給 AI 工具的授權碼只有 24 小時）。'); return false; }
+    if (plainOk){ say('✗ 帶這組 token 會被資料來源拒絕，不帶反而正常。可能原因：① token 打錯或已作廢；② 是「前端 token」但允許來源沒有加上 ' + location.origin + '；③ 是給 AI 工具的 24 小時授權碼。請到 data.openfun.tw/user 檢查，網頁申請的長期 token 最穩。'); return false; }
     const kind = await classifyFail();
     say(kind === 'limited' ? '⏸ 目前這個網路被限流中，暫時無法確認 token，約幾分鐘到一小時後再按「測試 token」。' : kind === 'offline' ? '目前沒有網路。' : '連不上資料來源，請確認網路後再試。');
     return null;
