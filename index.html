@@ -188,6 +188,7 @@ nav .badge[hidden]{display:none}
 .chips button.cur{background:var(--primary);color:var(--on-primary);border-color:var(--primary)}
 #sh-back{margin-right:4px}
 table.bid td.money{white-space:nowrap}
+table.bid tr.me td{background:var(--hl-bg)}
 .rec .score{display:inline-block;min-width:44px;text-align:center;font-weight:700;font-size:13px;border-radius:8px;padding:2px 6px;background:var(--primary);color:var(--on-primary)}
 .rec .why{display:flex;flex-wrap:wrap;gap:4px;margin-top:6px}
 .rec .why span{font-size:12px;background:var(--primary-soft);color:var(--primary);border-radius:6px;padding:1px 7px}
@@ -479,7 +480,7 @@ table.mini td:not(:first-child),table.mini th:not(:first-child){text-align:right
 const API = 'https://pcc-api.openfun.app';
 const VIEWER = 'https://openfunltd.github.io/pcc-viewer';
 const KEY = 'pcc_standalone_v1';
-const APP_VER = '20261220013706';
+const APP_VER = '20261220020241';
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const num = n => (n == null || n === '') ? '' : Number(n).toLocaleString('en-US');
@@ -662,6 +663,13 @@ async function vCacheGet(key){
   return new Promise(resolve => {
     try { const tx = db.transaction('vendors', 'readonly'); const r = tx.objectStore('vendors').get(key); r.onsuccess = () => resolve(r.result || null); r.onerror = () => resolve(null); }
     catch(e){ resolve(null); }
+  });
+}
+async function vCacheDel(key){
+  const db = await openCacheDB(); if (!db) return;
+  return new Promise(resolve => {
+    try { const tx = db.transaction('vendors', 'readwrite'); tx.objectStore('vendors').delete(key); tx.oncomplete = () => resolve(); tx.onerror = () => resolve(); }
+    catch(e){ resolve(); }
   });
 }
 async function vCacheSet(key, data){
@@ -2132,6 +2140,7 @@ async function openTender(u, j, date){
       <table class="bid" style="margin-top:8px"><tr><th>投標廠商</th><th>結果</th><th>決標金額</th></tr>
       ${T.bidders.map(b => `<tr><td><a href="${vendorHash(b['廠商代碼'] || '', b['廠商名稱'])}" class="openv" data-id="${esc(b['廠商代碼'] || '')}" data-n="${esc(b['廠商名稱'])}">${esc(b['廠商名稱'])}</a><div class="m">${esc(b['廠商代碼'] || '')}</div></td><td><span class="tag ${b['是否得標'] === '是' ? 'ok' : 'no'}">${b['是否得標'] === '是' ? '得標' : '未得標'}</span></td><td class="money">${esc(b['決標金額'] || '')}</td></tr>`).join('')}
       </table></div>` : ''}
+    ${T.unit && !isView ? `<div class="card" id="pr-card"><div class="sec">💡 報價參考與可能對手</div><div id="pr-body"><p class="m" style="margin:0 0 8px">分析這個機關近 ${PR_YEARS} 年的決標公告：類似案件的決標比、推估決標金額，以及常來投標的廠商。</p><button class="b s" id="pr-run">開始分析</button></div></div>` : ''}
     <div class="card"><div class="sec">基本資料</div><dl class="info">
       ${row('機關', T.unit)}${row('承辦單位', T.dept)}${row('標案案號', T.job || j)}${row('標的分類', T.category)}
       ${row('招標方式', T.method)}${row('招標狀態', T.round)}${row('決標方式', T.award_method)}${row('金額級距', T.level)}
@@ -2155,7 +2164,125 @@ async function openTender(u, j, date){
       ${T.timeline.map(x => `<div>${d8(x.date)}　${x.url ? `<a href="${safeUrl(x.url)}" target="_blank" rel="noopener">${esc(x.type)} ↗</a>` : esc(x.type)}</div>`).join('')}
     </div></div>
     <p class="m" style="text-align:center">資料來源：g0v pcc-api，以政府電子採購網公告為準</p>`;
+  runPrice(u, j, T, true);
 }
+// ---------- 報價參考與可能對手（同機關近 3 年決標公告） ----------
+const PR_MEM = new Map(), PR_YEARS = 3;
+function prGrams(s){
+  s = String(s || '').replace(/[（(【\[][^）)】\]]*[）)】\]]/g, '').replace(/\d+|年度|第.{1,3}期|工程|採購|委託|勞務|財物|計畫|案|及|與|之|暨|等|[\s\-－_、，,.。:：/]/g, '');
+  const g = new Set(); for (let i = 0; i < s.length - 1; i++) g.add(s.slice(i, i + 2)); return g;
+}
+function prDice(a, b){ if (!a.size || !b.size) return 0; let n = 0; for (const x of a) if (b.has(x)) n++; return 2 * n / (a.size + b.size); }
+// 從公告摘要取出投標廠商與得標與否（不用另外查詳細欄位）
+function awardBidders(r){
+  const c = r.brief?.companies || {}, idx = {}, out = [];
+  for (const [id, ks] of Object.entries(c.id_key || {})) for (const k of ks){ const m = k.match(/投標廠商(\d+):廠商代碼/); if (m) idx[m[1]] = id; }
+  for (const [name, ks] of Object.entries(c.name_key || {})){
+    let n = null, won = false, bid = false;
+    for (const k of ks){ const m = k.match(/投標廠商(\d+):廠商名稱/); if (m){ n = m[1]; bid = true; } if (/(^|:)得標廠商\d*:得標廠商$/.test(k)) won = true; }
+    if (bid || won) out.push({ id: n ? idx[n] || '' : '', name, won });
+  }
+  return out;
+}
+async function unitAwards(u, onProg){
+  const key = 'awards|' + u, m = PR_MEM.get(key);
+  if (m && Date.now() - m.at < 6 * 36e5) return m;
+  const c = await vCacheGet(key);
+  if (c && Date.now() - c.savedAt < 24 * 36e5){ const v = { at: c.savedAt, recs: c.data }; PR_MEM.set(key, v); return v; }
+  const from = dateFrom(365 * PR_YEARS), byJob = new Map();
+  let page = 1, pages = 1;
+  do {
+    onProg?.(`讀取機關決標公告（第 ${page}${pages > 1 ? '/' + Math.min(pages, 4) : ''} 頁）…`);
+    const r = await api('/api/listbyunit', { unit_id: u, type: '決標公告', date_from: from, limit: 1000, page });
+    pages = r.total_page || r.total_pages || 1;
+    for (const x of r.records || []){
+      if (!/決標/.test(x.brief?.type || '')) continue;
+      const prev = byJob.get(x.job_number);
+      if (prev && String(prev.d) >= String(x.date)) continue;
+      byJob.set(x.job_number, { j: x.job_number, u: x.unit_id || u, d: x.date, t: x.brief?.title || '', a: x.award_amount || 0, b: x.budget_amount || 0, bd: awardBidders(x) });
+    }
+    page++;
+  } while (page <= pages && page <= 4);
+  const v = { at: Date.now(), recs: [...byJob.values()] };
+  PR_MEM.set(key, v); vCacheSet(key, v.recs);
+  return v;
+}
+function prQuant(a, p){ if (!a.length) return null; const i = (a.length - 1) * p, lo = Math.floor(i), hi = Math.ceil(i); return a[lo] + (a[hi] - a[lo]) * (i - lo); }
+function priceAnalysis(recs, T, j){
+  const me = S.company || {}, tg = prGrams(T.title), B = T.budget || 0;
+  const all = recs.filter(r => r.j !== j);
+  const scored = all.map(r => {
+    const s = prDice(tg, prGrams(r.t)), br = B && r.b ? Math.min(B, r.b) / Math.max(B, r.b) : 0.5;
+    return { ...r, s, score: s * (0.75 + 0.25 * br), ratio: r.a && r.b ? r.a / r.b : null };
+  });
+  let sim = scored.filter(r => r.s >= 0.3).sort((a, b) => b.score - a.score).slice(0, 30), basis = '案名相近';
+  if (sim.length < 5 && B){
+    const extra = scored.filter(r => r.b && r.b >= B / 3 && r.b <= B * 3 && !sim.includes(r)).sort((a, b) => Math.abs(Math.log(a.b / B)) - Math.abs(Math.log(b.b / B)));
+    sim = sim.concat(extra.slice(0, 30 - sim.length)); basis = sim.length && sim[0].s >= 0.3 ? '案名或預算相近' : '預算規模相近';
+  }
+  const ratios = sim.map(r => r.ratio).filter(x => x && x > 0.3 && x <= 1.2).sort((a, b) => a - b);
+  const stats = ratios.length ? { n: ratios.length, med: prQuant(ratios, .5), p25: prQuant(ratios, .25), p75: prQuant(ratios, .75), min: ratios[0], max: ratios.at(-1), mean: ratios.reduce((s, x) => s + x, 0) / ratios.length } : null;
+  const withBd = sim.filter(r => r.bd.length), avgBid = withBd.length ? withBd.reduce((s, r) => s + r.bd.length, 0) / withBd.length : null;
+  const simSet = new Set(sim.map(r => r.j)), comp = new Map();
+  for (const r of all) for (const b of r.bd){
+    const k = b.id || b.name; let x = comp.get(k);
+    if (!x) comp.set(k, x = { id: b.id, name: b.name, simBid: 0, simWon: 0, allBid: 0, won: 0, ratios: [], last: '' });
+    x.allBid++; if (b.won){ x.won++; if (r.a && r.b && r.a / r.b > 0.3 && r.a / r.b <= 1.2) x.ratios.push(r.a / r.b); }
+    if (simSet.has(r.j)){ x.simBid++; if (b.won) x.simWon++; }
+    if (String(r.d) > x.last) x.last = String(r.d);
+  }
+  const isMe = x => (me.id && x.id === me.id) || (me.name && x.name === me.name);
+  const rivals = [...comp.values()].map(x => ({ ...x, me: isMe(x), score: x.simBid * 3 + x.simWon * 2 + x.allBid + x.won * 0.5 }))
+    .filter(x => x.simBid || x.allBid >= 2).sort((a, b) => b.score - a.score).slice(0, 10);
+  let pos = null;
+  if (T.award && T.budget && ratios.length){ const r0 = T.award / T.budget; pos = { r: r0, lower: ratios.filter(x => x < r0).length / ratios.length }; }
+  return { basis, sim, stats, avgBid, rivals, total: all.length, pos, B };
+}
+const pct = x => x == null ? '—' : (x * 100).toFixed(1) + '%';
+function priceHtml(A, T){
+  if (!A.total) return '<p class="m" style="margin:0">這個機關近 3 年沒有決標公告可以比較。</p>';
+  const s = A.stats, awarded = !!T.award;
+  const kpis = [
+    [`${A.sim.length} 件`, `類似案件（${A.basis}）`],
+    [s ? pct(s.med) : '—', '決標比中位數'],
+    [s ? `${pct(s.p25)}–${pct(s.p75)}` : '—', '多數落在（中間一半）'],
+    [A.avgBid ? A.avgBid.toFixed(1) + ' 家' : '—', '平均投標家數'],
+  ];
+  const est = s && A.B && !awarded ? `<p style="margin:10px 0 0">依本案預算 <b class="money">${money(A.B)}</b> 推估，類似案件決標金額約 <b class="money">${money(Math.round(A.B * s.p25))}</b>–<b class="money">${money(Math.round(A.B * s.p75))}</b>（中位數 <span class="money">${money(Math.round(A.B * s.med))}</span>）。</p>` : '';
+  const posTxt = A.pos ? `<p style="margin:10px 0 0">本案決標比 <b>${pct(A.pos.r)}</b>，比 ${Math.round(A.pos.lower * 100)}% 的類似案件高${A.pos.lower < .25 ? '（偏低，競爭激烈）' : A.pos.lower > .75 ? '（偏高）' : ''}。</p>` : '';
+  const simRows = A.sim.slice(0, 12).map(r => {
+    const w = r.bd.filter(b => b.won).map(b => b.name);
+    return `<tr><td><a href="${tenderHash(r.u, r.j)}" class="open" data-u="${esc(r.u)}" data-j="${esc(r.j)}">${esc(r.t)}</a><div class="m">${d8(r.d)}｜${r.b ? '預算 ' + money(r.b) : '預算未公開'}${w.length ? '｜' + w.map(esc).join('、') : ''}</div></td><td style="white-space:nowrap">${pct(r.ratio)}</td></tr>`;
+  }).join('');
+  const rivalRows = A.rivals.map(x => `<tr${x.me ? ' class="me"' : ''}><td><a href="${vendorHash(x.id, x.name)}" class="openv" data-id="${esc(x.id)}" data-n="${esc(x.name)}">${esc(x.name)}</a>${x.me ? ' <span class="tag ok">我們</span>' : ''}<div class="m">最近 ${d8(x.last)}</div></td><td style="white-space:nowrap">${x.simBid}／${x.simWon}</td><td style="white-space:nowrap">${x.allBid}／${x.won}</td><td style="white-space:nowrap">${x.ratios.length ? pct(x.ratios.reduce((a, b) => a + b, 0) / x.ratios.length) : '—'}</td></tr>`).join('');
+  return `<div class="kpi">${kpis.map(([v, l], i) => `<div class="${i === 1 && s ? 'hl' : ''}"><b>${v}</b><span>${l}</span></div>`).join('')}</div>
+    ${est}${posTxt}
+    ${rivalRows ? `<div class="sec" style="margin-top:14px">可能來投標的廠商</div>
+      <table class="bid"><tr><th>廠商</th><th>類似案<br>投／得</th><th>近 ${PR_YEARS} 年<br>投／得</th><th>得標時<br>決標比</th></tr>${rivalRows}</table>` : '<p class="m">決標公告沒有投標廠商資料，無法列出常來投標的廠商。</p>'}
+    ${simRows ? `<details style="margin-top:12px"><summary>類似案件 ${A.sim.length} 件（決標比）</summary><table class="bid" style="margin-top:6px"><tr><th>案件</th><th>決標比</th></tr>${simRows}</table></details>` : ''}
+    <p class="m" style="margin:10px 0 0">決標比＝決標金額÷預算金額。依本機關近 ${PR_YEARS} 年 ${A.total} 件決標公告分析，只是參考，實際報價仍要看工項、底價與工期。</p>`;
+}
+let PR_TOK = 0;
+async function runPrice(u, j, T, auto){
+  const box = $('#pr-body'); if (!box) return;
+  const tok = ++PR_TOK, sheetTok = SHEET_TOK;
+  if (auto){ const key = 'awards|' + u; const m = PR_MEM.get(key) || await vCacheGet(key).then(c => c && Date.now() - c.savedAt < 24 * 36e5 ? { at: c.savedAt, recs: c.data } : null); if (!m) return; }
+  box.setAttribute('aria-busy', 'true');
+  try {
+    const v = await unitAwards(u, msg => { if (tok === PR_TOK && $('#pr-body')) $('#pr-body').innerHTML = `<p class="m" style="margin:0">${esc(msg)}</p>`; });
+    if (tok !== PR_TOK || sheetTok !== SHEET_TOK || !$('#pr-body')) return;
+    $('#pr-body').innerHTML = priceHtml(priceAnalysis(v.recs, T, j), T) + `<p class="m" style="margin:6px 0 0">資料時間 ${fmtTime(new Date(v.at).toISOString())}　<button class="b g s" id="pr-redo">重新分析</button></p>`;
+  } catch(e){
+    if (tok !== PR_TOK || !$('#pr-body')) return;
+    $('#pr-body').innerHTML = `<p class="m" style="margin:0;color:var(--no)">分析失敗：${esc(friendlyErr(e))}</p><button class="b s" id="pr-run" style="margin-top:8px">再試一次</button>`;
+  } finally { $('#pr-body')?.removeAttribute('aria-busy'); }
+}
+document.addEventListener('click', e => {
+  if (!LAST_TENDER_CTX) return;
+  const { u, j, T } = LAST_TENDER_CTX;
+  if (e.target.id === 'pr-run') runPrice(u, j, T);
+  if (e.target.id === 'pr-redo'){ PR_MEM.delete('awards|' + u); vCacheDel('awards|' + u).then(() => runPrice(u, j, T)); }
+});
 function closeSheet(){
   stopScan(); $('#sheet').classList.remove('on'); document.body.style.overflow = ''; NAV = []; SHEET_TOK++;
   if (/^#[tv]=1&/.test(location.hash)) history.replaceState(null, '', location.pathname + location.search);

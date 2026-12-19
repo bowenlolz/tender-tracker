@@ -1,0 +1,352 @@
+"""標案追蹤 自動測試
+
+用模擬資料跑網站（不會連到 pcc-api.openfun.app，也不會載入 Firebase），
+每一項測試失敗都會列出原因，最後有任何失敗就以非 0 結束，讓 GitHub 標紅。
+
+本機執行：
+  pip install playwright && python -m playwright install chromium
+  python tests/run_tests.py            # 全部
+  python tests/run_tests.py price      # 只跑名稱含 price 的測試
+可用 CHROME_PATH 指定瀏覽器執行檔。
+"""
+import asyncio, json, os, socket, subprocess, sys, time, traceback, datetime
+from playwright.async_api import async_playwright
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+ME = ('80230335', '得意營造有限公司')
+OT = ('12345678', '某某營造股份有限公司')
+OT2 = ('87654321', '乙級營造有限公司')
+H = {'Access-Control-Allow-Origin': '*'}
+TESTS = []
+
+
+def test(fn):
+    TESTS.append(fn)
+    return fn
+
+
+def free_port():
+    s = socket.socket(); s.bind(('127.0.0.1', 0)); p = s.getsockname()[1]; s.close(); return p
+
+
+def check(cond, msg):
+    if not cond:
+        raise AssertionError(msg)
+
+
+# ---------- 模擬資料 ----------
+def award_recs(j, bidders, budget=5000000, award=4000000, unit='1.1', title=None):
+    title = title or f'{j} 管線工程'
+    d = {'決標資料:總決標金額': f'{award:,}元', '採購資料:預算金額': f'{budget:,}元'}
+    for i, (bid, name, won) in enumerate(bidders, 1):
+        d[f'投標廠商:投標廠商{i}:廠商代碼'] = bid
+        d[f'投標廠商:投標廠商{i}:廠商名稱'] = name
+        d[f'投標廠商:投標廠商{i}:是否得標'] = '是' if won else '否'
+    return [
+        {'date': 20261201, 'filename': j + '1', 'brief': {'type': '公開招標公告', 'title': title}, 'detail': {'採購資料:預算金額': f'{budget:,}元'}, 'unit_id': unit, 'job_number': j},
+        {'date': 20261215, 'filename': j + '2', 'brief': {'type': '決標公告', 'title': title, 'companies': brief_award(j, title, budget, award, bidders)['brief']['companies']}, 'detail': d, 'unit_id': unit, 'job_number': j},
+    ]
+
+
+def open_recs(j, unit='1.1', title=None, budget=8000000):
+    return [{'date': 20261201, 'filename': j + '1', 'brief': {'type': '公開招標公告', 'title': title or f'{j} 管線工程'},
+             'detail': {'採購資料:預算金額': f'{budget:,}元', '機關資料:機關名稱': '測試自來水處'}, 'unit_id': unit, 'job_number': j, 'unit_name': '測試自來水處'}]
+
+
+def brief_award(j, title, budget, award, bidders, date=20251001):
+    """listbyunit 回傳的決標公告摘要（只有 brief，不含詳細欄位）"""
+    ids, names, id_key, name_key = [], [], {}, {}
+    wi = li = 0
+    for i, (bid, name, won) in enumerate(bidders, 1):
+        ids.append(bid); names.append(name)
+        id_key[bid] = [f'投標廠商:投標廠商{i}:廠商代碼']
+        if won:
+            wi += 1; role = f'決標品項:第1品項:得標廠商{wi}:得標廠商'
+        else:
+            li += 1; role = f'決標品項:第1品項:未得標廠商{li}:未得標廠商'
+        name_key[name] = [f'投標廠商:投標廠商{i}:廠商名稱', role]
+    return {'date': date, 'filename': j + 'A', 'job_number': j, 'unit_id': '1.1', 'award_amount': award, 'budget_amount': budget,
+            'brief': {'type': '決標公告', 'title': title, 'companies': {'ids': ids, 'names': names, 'id_key': id_key, 'name_key': name_key}}}
+
+
+class Mock:
+    """模擬 pcc-api。mode: ok / limited（429 沒有 CORS 標頭）/ down"""
+
+    def __init__(self, tenders=None, unit_awards=None):
+        self.mode = 'ok'; self.calls = []; self.tenders = tenders or {}; self.unit_awards = unit_awards or []
+
+    async def handle(self, route):
+        r = route.request; u = r.url
+        self.calls.append(u.split('/api/')[1] if '/api/' in u else u)
+        if self.mode == 'limited':
+            if 'ping=' in u:
+                return await route.fulfill(status=429, body='x')
+            return await route.abort()
+        if self.mode == 'down':
+            return await route.abort()
+        cols = u.count('columns')
+        if cols > 3 and 'authorization' not in r.headers:
+            return await route.fulfill(status=400, headers=H, content_type='application/json', body='{"message":"columns[] 最多只能指定 3 個欄位"}')
+        if '/api/getinfo' in u:
+            return await self.json(route, {'最新資料時間': '2026-12-18T00:00:00+08:00'})
+        if '/api/tender' in u:
+            j = u.split('job_number=')[1].split('&')[0]
+            return await self.json(route, {'records': self.tenders.get(j, []), 'unit_name': '測試自來水處'})
+        if '/api/listbyunit' in u:
+            return await self.json(route, {'page': 1, 'limit': 1000, 'total': len(self.unit_awards), 'total_page': 1, 'records': self.unit_awards})
+        return await self.json(route, {'records': [], 'total_records': 0})
+
+    async def json(self, route, obj):
+        await route.fulfill(status=200, headers=H, content_type='application/json', body=json.dumps(obj))
+
+
+class Ctx:
+    def __init__(self, browser, base, mock):
+        self.browser, self.base, self.mock = browser, base, mock
+        self.errors = []; self.external = []
+
+    async def __aenter__(self):
+        self.c = await self.browser.new_context(viewport={'width': 1100, 'height': 900}, service_workers='block')
+        await self.c.route('**/pcc-api.openfun.app/**', self.mock.handle)
+
+        async def ext(route):
+            self.external.append(route.request.url); await route.abort()
+        await self.c.route('https://www.gstatic.com/**', ext)
+        await self.c.route('**/firestore.googleapis.com/**', ext)
+        await self.c.route('**/identitytoolkit.googleapis.com/**', ext)
+        self.p = await self.c.new_page()
+        self.p.on('pageerror', lambda e: self.errors.append(str(e)))
+        return self
+
+    async def __aexit__(self, *a):
+        await self.c.close()
+
+    async def start(self, seed=None):
+        p = self.p
+        await p.goto(self.base + '/index.html')
+        if seed is not None:
+            await p.evaluate("s=>{localStorage.clear(); localStorage.setItem('pcc_standalone_v1', s)}", json.dumps(seed))
+            await p.reload()
+        await p.wait_for_function('typeof S==="object" && typeof render==="function"')
+        return p
+
+    async def refresh(self, full=True):
+        await self.p.evaluate(f'refresh({{full:{str(full).lower()}}})')
+        await self.p.wait_for_function('!busy', timeout=60000)
+
+    def no_errors(self):
+        check(not self.errors, '頁面錯誤：' + ' | '.join(self.errors[:3]))
+
+
+def base_seed(**k):
+    s = {'archInit': 1, 'lastCheck': '2026-12-20T00:00:00Z', 'vendors': [], 'company': {'id': ME[0], 'name': ME[1]}, 'tenders': []}
+    s.update(k); return s
+
+
+def tracked(j, stage='', archived=None, status='公開招標公告'):
+    return {'unit_id': '1.1', 'job_number': j, 'title': f'{j} 管線工程', 'stage': stage, 'archived': archived, 'archiveReason': '手動' if archived else None,
+            'seen': [j + '1'], 'last': {'status': status, 'timeline': [{'date': 20261201, 'type': status}], 'winners': []}}
+
+
+# ---------- 測試 ----------
+@test
+async def smoke_load_and_tabs(ctx):
+    p = await ctx.start(base_seed())
+    for tab in ['tenders', 'vendors', 'search', 'backup', 'events']:
+        await p.click(f'nav [data-tab={tab}]')
+        check(await p.evaluate(f"document.querySelector('nav [data-tab={tab}]').classList.contains('on')"), f'{tab} 分頁無法切換')
+    check(await p.evaluate('typeof APP_VER') == 'string', '找不到 APP_VER')
+    ctx.no_errors()
+
+
+@test
+async def no_firebase_without_login(ctx):
+    await ctx.start(base_seed())
+    await ctx.p.wait_for_timeout(1500)
+    check(not [u for u in ctx.external if 'gstatic' in u or 'googleapis' in u], '未登入卻載入了 Firebase：' + str(ctx.external[:2]))
+    ctx.no_errors()
+
+
+@test
+async def refresh_updates_status(ctx):
+    ctx.mock.tenders = {'A': award_recs('A', [(OT[0], OT[1], True)])}
+    p = await ctx.start(base_seed(tenders=[tracked('A', 'prep')], autoArchive={'award': False, 'drop': False}))
+    await ctx.refresh()
+    st = await p.evaluate('S.tenders[0].last.status')
+    check(st == '決標公告', f'更新後狀態應為決標公告，實際：{st}')
+    check(await p.evaluate('S.tenders[0].last.winners.join()') == OT[1], '得標廠商沒有更新')
+    ctx.no_errors()
+
+
+@test
+async def auto_outcome_by_bidders(ctx):
+    ctx.mock.tenders = {
+        'A': award_recs('A', [(ME[0], ME[1], True), (OT[0], OT[1], False)]),
+        'B': award_recs('B', [(ME[0], ME[1], False), (OT[0], OT[1], True)]),
+        'C': award_recs('C', [(OT[0], OT[1], True)]),
+        'D': award_recs('D', [(OT[0], OT[1], True)]),
+    }
+    arch = '2026-12-10T00:00:00Z'
+    p = await ctx.start(base_seed(tenders=[tracked('A', 'bid', arch), tracked('B', 'bid', arch), tracked('C', '', arch), tracked('D', 'eval')]))
+    await ctx.refresh()
+    got = await p.evaluate("Object.fromEntries(S.tenders.map(t=>[t.job_number, [!!t.archived, outcomeOf(t).k||outcomeOf(t).label]]))")
+    check(got['A'][1] in ('won', '已得標'), f'A 應判斷為已得標：{got["A"]}')
+    check(got['B'][1] in ('lost', '未得標'), f'B 應判斷為未得標：{got["B"]}')
+    check(got['C'][1] in ('nobid', '未投標'), f'C 應判斷為未投標：{got["C"]}')
+    check(got['D'][0], 'D 決標後應自動移入歷史標案')
+    ctx.no_errors()
+
+
+@test
+async def manual_archive_with_result(ctx):
+    p = await ctx.start(base_seed(tenders=[tracked('A', 'prep'), tracked('B', 'prep')]))
+    await p.click('nav [data-tab=tenders]')
+    await p.locator('#tenders details.more summary').first.click()
+    await p.locator('#tenders details.more[open] [data-arch]').click()
+    await p.click('.pick [data-r=nobid]')
+    await p.wait_for_timeout(200)
+    t = await p.evaluate("S.tenders.find(t=>t.job_number==='A')")
+    check(t.get('archived') and t.get('result') == 'nobid', f'手動移入歷史並選未投標失敗：{t.get("archived")}, {t.get("result")}')
+    await p.click('#t-view [data-tv=history]')
+    check(await p.locator('#hist-list .card').count() == 1, '歷史標案清單應有 1 件')
+    await p.locator('#hist-list [data-unarch]').first.click(); await p.wait_for_timeout(200)
+    check(not await p.evaluate("S.tenders.find(t=>t.job_number==='A').archived"), '移回追蹤失敗')
+    ctx.no_errors()
+
+
+@test
+async def auto_archive_setting_in_settings(ctx):
+    p = await ctx.start(base_seed())
+    await p.click('nav [data-tab=backup]')
+    await p.evaluate("document.getElementById('arch-card')?.classList.remove('shut')")
+    check(await p.locator('#aa-award').count() == 1, '設定裡找不到「決標後自動移入歷史」選項')
+    await p.uncheck('#aa-award'); await p.wait_for_timeout(100)
+    check(await p.evaluate('S.autoArchive && S.autoArchive.award') is False, '取消勾選後 S.autoArchive.award 應為 false')
+    ctx.no_errors()
+
+
+@test
+async def rate_limit_backoff_and_recover(ctx):
+    ctx.mock.mode = 'limited'
+    p = await ctx.start(base_seed(tenders=[tracked('A')], lastCheck=datetime.datetime.now(datetime.timezone.utc).isoformat()))
+    await p.wait_for_function('S.fresh && (S.fresh.latest||S.fresh.error)', timeout=60000)
+    check(await p.evaluate('!!S.apiLimit'), '429 時應進入限流等待')
+    check('限流' in (await p.text_content('#fresh') or ''), '橫幅應顯示限流')
+    ctx.mock.mode = 'ok'; ctx.mock.tenders = {'A': open_recs('A')}
+    await p.click('#fresh-retry'); await p.wait_for_timeout(1500)
+    check(not await p.evaluate('!!S.apiLimit'), '恢復後應清除限流狀態')
+    ctx.no_errors()
+
+
+@test
+async def guest_columns_are_chunked(ctx):
+    p = await ctx.start(base_seed())
+    ctx.mock.calls.clear()
+    r = await p.evaluate("api('/api/searchbytitle',{query:'x',page:1,'columns[]':['a','b','c','d','e']}).then(()=>'ok').catch(e=>'ERR '+e.message)")
+    check(r == 'ok', f'5 個欄位應自動拆成多次查詢：{r}')
+    check(all(c.count('columns') <= 3 for c in ctx.mock.calls if 'searchbytitle' in c), '每次查詢欄位數應 ≤ 3')
+    ctx.no_errors()
+
+
+@test
+async def export_import_roundtrip(ctx):
+    p = await ctx.start(base_seed(tenders=[tracked('A', 'bid', '2026-12-10T00:00:00Z')]))
+    await p.evaluate("S.tenders[0].result='lost'; S.tenders[0].note='押標金 10 萬'")
+    data = await p.evaluate('exportData()')
+    await p.evaluate("d=>{ S.tenders=[]; applyData(JSON.parse(d), true); }", data)
+    t = await p.evaluate('S.tenders[0]')
+    check(t['job_number'] == 'A' and t.get('archived') and t.get('result') == 'lost' and t.get('note') == '押標金 10 萬', f'匯出再匯入後資料不一致：{t}')
+    ctx.no_errors()
+
+
+@test
+async def award_bidders_parser(ctx):
+    p = await ctx.start(base_seed())
+    rec = brief_award('X', '測試', 100, 90, [(OT[0], OT[1], True), (ME[0], ME[1], False)])
+    got = await p.evaluate('r=>awardBidders(r)', rec)
+    check(len(got) == 2, f'應解析出 2 家投標廠商：{got}')
+    win = [b for b in got if b['won']]
+    check(len(win) == 1 and win[0]['id'] == OT[0], f'得標廠商解析錯誤：{got}')
+    check(any(b['id'] == ME[0] and not b['won'] for b in got), '未得標廠商（統編）解析錯誤')
+    ctx.no_errors()
+
+
+@test
+async def price_reference_and_rivals(ctx):
+    awards = [
+        brief_award('P1', '115年度彰化地區送水管線汰換工程', 10000000, 8500000, [(OT[0], OT[1], True), (ME[0], ME[1], False), (OT2[0], OT2[1], False)], 20260301),
+        brief_award('P2', '114年度彰化地區送水管線汰換工程', 9000000, 8100000, [(OT[0], OT[1], True), (OT2[0], OT2[1], False)], 20250601),
+        brief_award('P3', '員林地區配水管線汰換工程', 12000000, 9600000, [(OT2[0], OT2[1], True), (OT[0], OT[1], False)], 20251101),
+        brief_award('P4', '彰化地區送水管線汰換工程(第二期)', 11000000, 9900000, [(ME[0], ME[1], True), (OT[0], OT[1], False)], 20260801),
+        brief_award('P5', '彰化給水廠清潔勞務', 500000, 480000, [('11111111', '清潔公司', True)], 20260101),
+        brief_award('P6', '辦公室影印機租賃', 300000, 290000, [('22222222', '影印公司', True)], 20260201),
+    ]
+    ctx.mock.unit_awards = awards
+    ctx.mock.tenders = {'N': open_recs('N', title='116年度彰化地區送水管線汰換工程', budget=10000000)}
+    p = await ctx.start(base_seed())
+    await p.evaluate("openTender('1.1','N')")
+    await p.wait_for_selector('#pr-run')
+    await p.click('#pr-run')
+    await p.wait_for_selector('#pr-body .kpi', timeout=20000)
+    text = (await p.text_content('#pr-body')).replace('\n', ' ')
+    check('4 件' in text, f'類似案件應為 4 件（排除清潔、影印）：{text[:160]}')
+    check('決標比中位數' in text and '%' in text, '應顯示決標比中位數')
+    check('推估' in text, '未決標的案件應顯示推估決標金額')
+    rows = await p.eval_on_selector_all('#pr-body table.bid tr', 'trs=>trs.map(t=>t.textContent.replace(/\\s+/g," "))')
+    check(any(OT[1] in r for r in rows[:3]), f'最常投標的 {OT[1]} 應排在前面：{rows[:3]}')
+    check(await p.locator('#pr-body tr.me').count() == 1, '應標示我們公司：' + str(rows[:6]) + str(await p.evaluate('JSON.stringify(S.company)')))
+    check('清潔公司' not in ' '.join(rows[:6]), '只投過一次、不相關的廠商不應排在對手名單')
+    # 第二次開啟同機關案件 → 直接用快取顯示，不再查詢
+    n_before = len([c for c in ctx.mock.calls if 'listbyunit' in c])
+    await p.evaluate('closeSheet()'); await p.evaluate("openTender('1.1','N')")
+    await p.wait_for_selector('#pr-body .kpi', timeout=10000)
+    check(len([c for c in ctx.mock.calls if 'listbyunit' in c]) == n_before, '同機關第二次分析應使用快取')
+    ctx.no_errors()
+
+
+@test
+async def quick_refresh_skips_rescan(ctx):
+    ctx.mock.tenders = {'A': open_recs('A')}
+    p = await ctx.start(base_seed(tenders=[tracked('A')]))
+    await p.evaluate("S.scanUpTo='20261217'; S.lastFull=new Date().toISOString(); S.scanDone=null")
+    ctx.mock.calls.clear(); await ctx.refresh(False)
+    first = len([c for c in ctx.mock.calls if 'listbydate' in c])
+    ctx.mock.calls.clear(); await ctx.refresh(False)
+    second = len([c for c in ctx.mock.calls if 'listbydate' in c])
+    check(first >= 1, '第一次快速更新應掃描最新一天的公告')
+    check(second == 0, f'6 小時內第二次快速更新不應重複下載整天公告（實際 {second} 次）')
+    ctx.no_errors()
+
+
+# ---------- 執行 ----------
+async def main():
+    only = sys.argv[1:]
+    port = free_port(); base = f'http://127.0.0.1:{port}'
+    srv = subprocess.Popen([sys.executable, '-m', 'http.server', str(port), '--bind', '127.0.0.1'], cwd=ROOT, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    time.sleep(0.8)
+    failed = []
+    try:
+        async with async_playwright() as pw:
+            kw = {'executable_path': os.environ['CHROME_PATH']} if os.environ.get('CHROME_PATH') else {}
+            browser = await pw.chromium.launch(**kw)
+            for fn in TESTS:
+                if only and not any(o in fn.__name__ for o in only):
+                    continue
+                t0 = time.time()
+                try:
+                    async with Ctx(browser, base, Mock()) as ctx:
+                        await asyncio.wait_for(fn(ctx), 120)
+                    print(f'✓ {fn.__name__} ({time.time() - t0:.1f}s)', flush=True)
+                except Exception as e:
+                    failed.append(fn.__name__)
+                    msg = str(e) or traceback.format_exc(limit=2)
+                    print(f'✗ {fn.__name__}: {msg}', flush=True)
+            await browser.close()
+    finally:
+        srv.terminate()
+    print(f'\n{"全部通過" if not failed else "失敗 " + str(len(failed)) + " 項：" + ", ".join(failed)}')
+    sys.exit(1 if failed else 0)
+
+
+if __name__ == '__main__':
+    asyncio.run(main())
