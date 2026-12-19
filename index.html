@@ -480,7 +480,7 @@ table.mini td:not(:first-child),table.mini th:not(:first-child){text-align:right
 const API = 'https://pcc-api.openfun.app';
 const VIEWER = 'https://openfunltd.github.io/pcc-viewer';
 const KEY = 'pcc_standalone_v1';
-const APP_VER = '20261220020241';
+const APP_VER = '20261220020537';
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const num = n => (n == null || n === '') ? '' : Number(n).toLocaleString('en-US');
@@ -2232,8 +2232,10 @@ function priceAnalysis(recs, T, j){
     if (String(r.d) > x.last) x.last = String(r.d);
   }
   const isMe = x => (me.id && x.id === me.id) || (me.name && x.name === me.name);
-  const rivals = [...comp.values()].map(x => ({ ...x, me: isMe(x), score: x.simBid * 3 + x.simWon * 2 + x.allBid + x.won * 0.5 }))
-    .filter(x => x.simBid || x.allBid >= 2).sort((a, b) => b.score - a.score).slice(0, 10);
+  const ranked = [...comp.values()].map(x => ({ ...x, me: isMe(x), score: x.simBid * 3 + x.simWon * 2 + x.allBid + x.won * 0.5 })).sort((a, b) => b.score - a.score);
+  // 有投過類似案件的廠商優先；不夠 5 家才補上常來這個機關投標的廠商
+  const simR = ranked.filter(x => x.simBid);
+  const rivals = (simR.length >= 5 ? simR : simR.concat(ranked.filter(x => !x.simBid && x.allBid >= 2))).slice(0, 10);
   let pos = null;
   if (T.award && T.budget && ratios.length){ const r0 = T.award / T.budget; pos = { r: r0, lower: ratios.filter(x => x < r0).length / ratios.length }; }
   return { basis, sim, stats, avgBid, rivals, total: all.length, pos, B };
@@ -2249,7 +2251,7 @@ function priceHtml(A, T){
     [A.avgBid ? A.avgBid.toFixed(1) + ' 家' : '—', '平均投標家數'],
   ];
   const est = s && A.B && !awarded ? `<p style="margin:10px 0 0">依本案預算 <b class="money">${money(A.B)}</b> 推估，類似案件決標金額約 <b class="money">${money(Math.round(A.B * s.p25))}</b>–<b class="money">${money(Math.round(A.B * s.p75))}</b>（中位數 <span class="money">${money(Math.round(A.B * s.med))}</span>）。</p>` : '';
-  const posTxt = A.pos ? `<p style="margin:10px 0 0">本案決標比 <b>${pct(A.pos.r)}</b>，比 ${Math.round(A.pos.lower * 100)}% 的類似案件高${A.pos.lower < .25 ? '（偏低，競爭激烈）' : A.pos.lower > .75 ? '（偏高）' : ''}。</p>` : '';
+  const posTxt = A.pos ? `<p style="margin:10px 0 0">本案決標比 <b>${pct(A.pos.r)}</b>，${A.pos.lower < .5 ? `低於 ${Math.round((1 - A.pos.lower) * 100)}% 的類似案件` : `高於 ${Math.round(A.pos.lower * 100)}% 的類似案件`}${A.pos.lower < .25 ? '（偏低，競爭激烈）' : A.pos.lower > .75 ? '（偏高）' : ''}。</p>` : '';
   const simRows = A.sim.slice(0, 12).map(r => {
     const w = r.bd.filter(b => b.won).map(b => b.name);
     return `<tr><td><a href="${tenderHash(r.u, r.j)}" class="open" data-u="${esc(r.u)}" data-j="${esc(r.j)}">${esc(r.t)}</a><div class="m">${d8(r.d)}｜${r.b ? '預算 ' + money(r.b) : '預算未公開'}${w.length ? '｜' + w.map(esc).join('、') : ''}</div></td><td style="white-space:nowrap">${pct(r.ratio)}</td></tr>`;
