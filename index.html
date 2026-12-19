@@ -293,6 +293,26 @@ table.mini td:not(:first-child),table.mini th:not(:first-child){text-align:right
 .chart-legend i.line{height:3px;border-radius:2px}
 .preset-row{display:flex;gap:8px;align-items:center;padding:6px 0;border-top:1px dashed var(--line);font-size:14px}
 .preset-row:first-child{border-top:0}
+/* 搜尋、手機操作與鍵盤焦點 */
+:focus-visible{outline:3px solid var(--primary);outline-offset:3px}
+.filters>*{min-width:0}
+.filters input,.filters select{max-width:100%;min-width:0}
+.card .t,.card .m{overflow-wrap:anywhere}
+#results .toolbar{gap:8px;flex-wrap:wrap}
+#results[aria-busy=true]{opacity:.8}
+#reset-filters{align-self:end}
+#more button{margin:12px 0;min-height:44px}
+@media(max-width:760px){
+  #search input:not([type=checkbox]),#search select{font-size:16px;min-height:44px}
+  #search button.b,#mode button,nav button{min-height:44px}
+  #search .ck{min-height:44px}
+  #search .ck input{width:20px;height:20px;flex:none}
+  #search .card{padding:12px}
+  #results .toolbar .sp{flex-basis:100%}
+  #results .toolbar select{flex:1;min-width:0}
+}
+@media(max-width:350px){#search .filters{grid-template-columns:1fr}}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{scroll-behavior:auto!important;animation-duration:.01ms!important;transition-duration:.01ms!important}}
 </style>
 </head>
 <body>
@@ -302,7 +322,7 @@ table.mini td:not(:first-child),table.mini th:not(:first-child){text-align:right
   <button class="icon-btn" id="theme-btn" title="切換深淺色模式" aria-label="切換深淺色模式">🌙</button>
   <button class="b" id="refresh">立即更新</button>
   <div class="bar" id="bar" style="flex-basis:100%"><i></i></div>
-  <div class="m" id="status" style="flex-basis:100%;min-height:0"></div>
+  <div class="m" id="status" role="status" style="flex-basis:100%;min-height:0"></div>
   <div id="fresh" style="flex-basis:100%"></div>
   <div id="newver" hidden style="flex-basis:100%;margin-top:6px"><button class="b" id="newver-b" style="width:100%">有新版本，點這裡更新</button></div>
 </header>
@@ -328,7 +348,7 @@ table.mini td:not(:first-child),table.mini th:not(:first-child){text-align:right
         <button data-m="unit" class="on">依機關</button><button data-m="title">標案名稱</button><button data-m="name">廠商名稱</button><button data-m="id">統一編號</button>
       </div>
       <div class="row" style="margin-top:10px;position:relative">
-        <input id="q" placeholder="輸入機關名稱，例如：彰化縣政府" style="flex:1;min-width:160px" enterkeyhint="search" autocomplete="off">
+        <input id="q" aria-label="搜尋關鍵字" placeholder="輸入機關名稱，例如：彰化縣政府" style="flex:1;min-width:160px" enterkeyhint="search" autocomplete="off">
         <button class="b" id="go">搜尋</button>
         <div class="sug" id="sug" hidden></div>
       </div>
@@ -357,12 +377,14 @@ table.mini td:not(:first-child),table.mini th:not(:first-child){text-align:right
         </select></label>
         <label class="ck u-only"><input type="checkbox" id="f_child" checked> 含下屬機關</label>
         <label class="ck"><input type="checkbox" id="f_open"> 只看尚未截標</label>
+        <label class="f">截標期限<select id="f_due"><option value="">不限期限</option><option value="3">3 天內</option><option value="7">7 天內</option><option value="14">14 天內</option></select></label>
+        <button class="b g" id="reset-filters" type="button">清除篩選</button>
       </div>
       <div id="presets"></div>
       <p class="m" id="hint" style="margin:8px 0 0">機關名稱可以只打一部分，從下拉清單挑選最準。點標案名稱看完整資料；「公開閱覽」的案子可以按「正式上網時通知我」。</p>
     </div>
     <div id="unitinfo"></div>
-    <div id="results"></div>
+    <div id="results" aria-live="polite"></div>
     <div id="more" style="text-align:center"></div>
   </section>
   <section id="backup">
@@ -405,6 +427,12 @@ table.mini td:not(:first-child),table.mini th:not(:first-child){text-align:right
         </div>
       </div>
     </div>
+    <div class="card" id="notify-card">
+      <div class="t">標案通知</div>
+      <p class="m">開啟網頁時，每 10 分鐘自動檢查追蹤標案與廠商。可選擇接收系統通知（新公告及 3 天內截標提醒）；關閉網站後不會背景推播。</p>
+      <button class="b g" id="notify-toggle" type="button">啟用系統通知</button>
+      <span class="m" id="notify-status" role="status"></span>
+    </div>
     <div class="card" id="custom-presets-card">
       <div class="t">我的常見機關</div>
       <p class="m" style="margin:4px 0 10px">自訂常用機關會顯示在「搜尋」最上方；也可在搜尋機關時按「★ 設為常見機關」快速加入。</p>
@@ -438,7 +466,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
 const API = 'https://pcc-api.openfun.app';
 const VIEWER = 'https://openfunltd.github.io/pcc-viewer';
 const KEY = 'pcc_standalone_v1';
-const APP_VER = '20261219204800';
+const APP_VER = '20261219230000';
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const num = n => (n == null || n === '') ? '' : Number(n).toLocaleString('en-US');
@@ -525,7 +553,7 @@ function downloadBlob(blob, filename){
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 function downloadCsv(filename, headers, rows){
-  const cell = v => { const s = String(v ?? '').replace(/\r?\n/g, ' '); return /[",]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
+  const cell = v => { let s = String(v ?? '').replace(/\r?\n/g, ' '); if (typeof v !== 'number' && /^[\s]*[=+@-]/.test(s)) s = "'" + s; return /[",]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
   const lines = [headers.map(cell).join(','), ...rows.map(r => r.map(cell).join(','))];
   downloadBlob(new Blob(['\uFEFF' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8' }), filename);
   toast(`已匯出 ${rows.length} 筆 CSV`);
@@ -605,6 +633,15 @@ let S = load();
 // 免費 API 有流量限制（約每 2–3 秒一次），所以所有查詢排隊、一次一個、間隔送出，失敗自動重試
 let apiChain = Promise.resolve(), lastCall = 0;
 const GAP = 2600;
+async function timedJson(url, headers, timeout = 12000){
+  const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), timeout);
+  try {
+    const response = await fetch(url, { headers, signal: ctl.signal });
+    const data = response.ok ? await response.json() : null;
+    return { response, data };
+  } catch(e){ if (e.name === 'AbortError') throw new Error('資料來源查詢逾時'); throw e; }
+  finally { clearTimeout(timer); }
+}
 // 歐噴 API：沒有 token 時 columns[] 最多 3 個、有 token 最多 30 個，超過就分批查再合併
 async function api(path, params){
   try { return await apiChunked(path, params); } catch(e){ if (e.retryNoToken) return apiChunked(path, params); throw e; }
@@ -640,19 +677,23 @@ async function apiOnce(path, params){
   for (const [k, v] of Object.entries(params)) (Array.isArray(v) ? v : [v]).forEach(x => qs.append(k, x));
   let headers = useTok() ? { Authorization: 'Bearer ' + S.token } : {};
   let err;
-  for (let i = 0; i < 5; i++){
+  for (let i = 0; i < 3; i++){
     const wait = lastCall + GAP * (i ? 2 * i : 1) - Date.now();
     if (wait > 0) await sleep(wait);
     lastCall = Date.now();
     try {
-      const r = await fetch(`${API}${path}?${qs}`, { headers });
+      if (!navigator.onLine) throw Object.assign(new Error('目前沒有網路'), { fatal: true });
+      const { response: r, data: j } = await timedJson(`${API}${path}?${qs}`, headers);
       if (r.status === 429 || r.status >= 500) throw new Error('API 忙碌（' + r.status + '）');
-      if (!r.ok){ let m = ''; try { m = (await r.json()).message || ''; } catch(e){} const e = new Error(m ? '資料來源回應：' + m.slice(0, 120) : 'HTTP ' + r.status); e.fatal = true; throw e; }
-      const j = await r.json(); if (S.fresh?.error) setTimeout(markApiOk, 0); return j;
+      if (headers.Authorization && (r.status === 401 || r.status === 403)){
+        tokenFailed(); if (qs.getAll('columns[]').length > 3) throw Object.assign(new Error('改用不帶 token'), { retryNoToken: true, fatal: true });
+        headers = {}; i--; continue;
+      }
+      if (!r.ok) throw Object.assign(new Error('HTTP ' + r.status), { fatal: true }); if (S.fresh?.error) setTimeout(markApiOk, 0); return j;
     } catch(e){
-      err = e; if (e.fatal) break;
+      err = e; if (e.retryNoToken) throw e; if (e.fatal) break;
       // 帶 token 卻完全連不上：多半是 token 無效或過期，改用不帶 token 的方式
-      if (headers.Authorization && e instanceof TypeError && navigator.onLine){ tokenFailed(); if (qs.getAll('columns[]').length > 3) throw Object.assign(new Error('改用不帶 token'), { retryNoToken: true }); headers = {}; i--; continue; } if (i) setStatus(`API 忙碌，自動重試中（${i + 1}/5）…`); }
+      if (headers.Authorization && e instanceof TypeError && navigator.onLine){ tokenFailed(); if (qs.getAll('columns[]').length > 3) throw Object.assign(new Error('改用不帶 token'), { retryNoToken: true }); headers = {}; i--; continue; } if (i) setStatus(`API 忙碌，自動重試中（${i + 1}/3）…`); }
   }
   throw new Error(/fetch|network|load/i.test(err?.message || '') ? '連不到資料來源（網路不通，或 API 流量限制）' : err.message);
 }
@@ -833,7 +874,7 @@ async function scanDays(latestIso, onStep){
   return { hits, formal, latest, coIds, coNames };
 }
 function needsCheck(t, scan){
-  if (!t.last) return true;
+  if (!t.last || t.error) return true;
   const k = t.unit_id + '|' + t.job_number;
   if (scan.hits.has(k) || (t.linked || []).some(([u, j]) => scan.hits.has(u + '|' + j))) return true;
   if (t.wait_formal && !t.formal_found){
@@ -847,8 +888,10 @@ const dayBefore = s => { const d = ymdDate(s); d.setDate(d.getDate() - 1); retur
 let busy = false;
 async function refresh(opts = {}){
   if (busy) return; busy = true;
+  S.lastAttempt = new Date().toISOString(); saveLocal();
   const btn = $('#refresh'), bar = $('#bar'), fill = bar.querySelector('i');
   btn.disabled = true; btn.textContent = '更新中…'; bar.style.display = 'block'; fill.style.width = '0';
+  try {
   await checkFresh(true);
   if (S.fresh?.error){
     busy = false; btn.disabled = false; btn.textContent = '立即更新'; bar.style.display = 'none';
@@ -857,11 +900,11 @@ async function refresh(opts = {}){
   }
   const active = S.tenders.filter(t => !t.archived);
   let targets = active, scan = null;
-  if (!opts.full){
+  if (!opts.full && !S.fresh?.backup){
     try { scan = await scanDays(S.fresh?.latest, (i, n) => { btn.textContent = `比對公告 ${i + 1}/${n}`; }); } catch(e){ scan = null; }
     if (scan) targets = active.filter(t => needsCheck(t, scan));
   }
-  const vTargets = scan ? S.vendors.filter(v => !v.last || (v.id && scan.coIds.has(String(v.id))) || (v.name && scan.coNames.has(v.name))) : S.vendors;
+  const vTargets = scan ? S.vendors.filter(v => v.error || !v.last || (v.id && scan.coIds.has(String(v.id))) || (v.name && scan.coNames.has(v.name))) : S.vendors;
   const jobs = [...targets.map(t => ['t', t]), ...vTargets.map(v => ['v', v])];
   const prevSt = new Map(S.tenders.map(t => [t, t.last?.status]));
   const newEvents = [], errors = [];
@@ -873,21 +916,25 @@ async function refresh(opts = {}){
   }
   const now = new Date();
   newEvents.forEach(e => { e.found = now.toISOString(); e.fresh = true; });
-  S.events.forEach(e => e.fresh = false);
+  if (!S.unread) S.events.forEach(e => e.fresh = false);
   S.events = newEvents.concat(S.events).slice(0, 300);
-  S.unread = newEvents.length;
-  S.lastCheck = now.toISOString();
-  if (S.fresh?.latest){ const lt = ymd(new Date(S.fresh.latest)); if (!scan) S.lastFull = now.toISOString(); S.scanUpTo = dayBefore(lt); }
+  S.unread = Math.min(S.events.length, (S.unread || 0) + newEvents.length);
+  S.lastAttempt = now.toISOString();
+  if (!errors.length) S.lastCheck = now.toISOString();
+  if (!errors.length && S.fresh?.latest && !S.fresh.backup){ const lt = ymd(new Date(S.fresh.latest)); if (!scan) S.lastFull = now.toISOString(); S.scanUpTo = dayBefore(lt); }
   S.lastScan = { mode: scan ? 'quick' : 'full', checked: targets.length, total: active.length };
   // 追蹤期間新出現決標公告 → 自動移到歷史標案
   let nArch = 0;
   if (autoOn('award')) S.tenders.forEach(t => { if (!t.archived && !t.keep && prevSt.get(t) && !AWARDED(prevSt.get(t)) && AWARDED(t.last?.status)){ archiveTender(t, '已決標'); nArch++; } });
   save(); render();
+  void notifyUpdates(newEvents);
   if (nArch) setTimeout(() => toast(`${nArch} 件標案已決標，已移到「歷史標案」`), 3000);
   btn.disabled = false; btn.textContent = '立即更新'; bar.style.display = 'none'; busy = false;
   const how = scan ? `（快速比對，細查 ${targets.length}/${active.length} 件）` : '';
   toast(errors.length ? `更新完成，${errors.length} 項查詢失敗` : newEvents.length ? `有 ${newEvents.length} 則新動態${how}` : `沒有新動態${how}`);
   if (S.company?.name && (!S.recs || Date.now() - new Date(S.recs.built) > 6 * 3600000)) runRecs();
+  } catch(e){ toast('更新未完成：' + friendlyErr(e)); }
+  finally { btn.disabled = false; btn.textContent = '立即更新'; bar.style.display = 'none'; busy = false; }
 }
 
 // 新加入追蹤的標案馬上抓一次資料，招標期間、截止日才會立刻出現在最新動態
@@ -1001,7 +1048,7 @@ function render(){
     .sort((a, b) => rocToDate(a.L.deadline) - rocToDate(b.L.deadline));
   $('#news-n').textContent = [open.length && `${open.length} 招標中`, S.unread && `${S.unread} 新`].filter(Boolean).join('・') ? `(${[open.length && `${open.length} 招標中`, S.unread && `${S.unread} 新`].filter(Boolean).join('・')})` : '';
   const openHtml = open.length ? `<div class="card openbox"><div class="sec">追蹤中・招標期間內（${open.length}）</div>
-    ${open.map(({ t, L }) => { const days = Math.ceil((rocToDate(L.deadline) - Date.now()) / 86400000), cd = countdown(L.deadline), st = t.stage ? stageMeta(t.stage) : null;
+    ${open.map(({ t, L }) => { const days = Math.floor((+rocToDate(L.deadline) + 8 * 3600000) / 86400000) - Math.floor((Date.now() + 8 * 3600000) / 86400000), cd = countdown(L.deadline), st = t.stage ? stageMeta(t.stage) : null;
       return `<div class="openrow">
         <div class="dl ${days <= 3 ? 'urgent' : days <= 7 ? 'soon' : ''}"><b>${days <= 0 ? '今天' : days}</b><span>${days <= 0 ? '截止' : '天後截止'}</span></div>
         <div class="sp">
@@ -1181,6 +1228,7 @@ document.addEventListener('input', e => {
 
 // ---------- 搜尋 ----------
 let MODE = 'unit', UNIT = null, PAGE = 1, LASTQ = null, UNITS = null;
+let searchSeq = 0, searchKey = '';
 let SEARCH_STATE = { recs: [], cosHtml: '', meta: null, sort: 'date' };
 const placeholders = { unit: '輸入機關名稱，例如：彰化縣政府', title: '例如：彰化 污水管線（空白隔開＝都要有）', name: '例如：某某營造', id: '8 碼統一編號' };
 const modeHints = {
@@ -1197,7 +1245,7 @@ function setSearchMode(m, silent){
   $('#filters').hidden = MODE === 'name' || MODE === 'id';
   $('#filters').classList.toggle('title-mode', MODE === 'title');
   $('#sug').hidden = true;
-  if (!silent){ $('#q').value = ''; UNIT = null; renderPresets(); $('#q').focus(); }
+  if (!silent){ searchSeq++; searchKey = ''; SEARCH_STATE.meta = null; $('#results').textContent = ''; $('#results').removeAttribute('aria-busy'); $('#more').textContent = ''; $('#unitinfo').textContent = ''; $('#q').value = ''; UNIT = null; renderPresets(); $('#q').focus(); }
   else renderPresets();
 }
 document.querySelectorAll('#mode button').forEach(b => b.onclick = () => setSearchMode(b.dataset.m));
@@ -1258,6 +1306,8 @@ function filterAndSortRecs(){
       return /公開閱覽/.test(type);
     });
   }
+  const due = !$('#filters').hidden && +$('#f_due').value;
+  if (due) list = list.filter(r => !/決標/.test(r.brief?.type || '') && recDeadlineMs(r) > now && recDeadlineMs(r) <= now + due * 86400000);
   const so = SEARCH_STATE.sort || 'date';
   if (so === 'deadline'){
     const rank = r => { const ms = recDeadlineMs(r); return ms > now ? ms : ms ? ms + 1e14 : Infinity; };
@@ -1282,6 +1332,7 @@ function searchShareHash(){
   if ($('#f_kw').value.trim()) p.set('kw', $('#f_kw').value.trim());
   if ($('#f_budget').value) p.set('budget', $('#f_budget').value);
   if ($('#f_open').checked) p.set('open', '1');
+  if ($('#f_due').value) p.set('due', $('#f_due').value);
   if (!$('#f_child').checked) p.set('child', '0');
   if (SEARCH_STATE.sort && SEARCH_STATE.sort !== 'date') p.set('sort', SEARCH_STATE.sort);
   return '#' + p.toString();
@@ -1308,17 +1359,23 @@ function renderSearchResults(){
     <button class="b g s" id="s-csv">⬇ CSV</button>
   </div>`;
   const cards = shown.map(cardFor).join('');
-  box.innerHTML = toolbar + SEARCH_STATE.cosHtml + (cards ? '<div class="grid">' + cards + '</div>' : '<div class="empty">目前條件沒有符合的結果</div>');
+  const cached = M.cachedAt ? `<div class="card m">⚠ 離線／連線失敗：顯示 ${esc(fmtTime(new Date(M.cachedAt)))} 的上次搜尋結果，請以正式公告為準。</div>` : '';
+  box.innerHTML = cached + toolbar + SEARCH_STATE.cosHtml + (cards ? '<div class="grid">' + cards + '</div>' : '<div class="empty">已載入的結果中沒有符合條件的公告，可載入更多或放寬篩選。</div>');
 }
 
 // 機關清單（第一次用時下載，約 1.7MB，之後記在瀏覽器）
+let unitsPending = null;
 async function loadUnits(){
   if (UNITS) return UNITS;
+  if (unitsPending) return unitsPending;
   try { const c = localStorage.getItem('pcc_units_v1'); if (c){ UNITS = JSON.parse(c); return UNITS; } } catch(e){}
+  unitsPending = (async () => {
   const all = await api('/api/unit', {});
   UNITS = Object.entries(all).filter(([k]) => /[.A-Za-z]/.test(k)).map(([id, name]) => [id, name]);
   try { localStorage.setItem('pcc_units_v1', JSON.stringify(UNITS)); } catch(e){}
   return UNITS;
+  })();
+  try { return await unitsPending; } finally { unitsPending = null; }
 }
 let sugIdx = -1, sugSeq = 0;
 async function suggest(){
@@ -1336,17 +1393,39 @@ async function suggest(){
   box.innerHTML = hits.map(([id, n]) => `<div data-id="${esc(id)}" data-n="${esc(n)}">${esc(n)}<small>${esc(id)}</small></div>`).join('');
 }
 let sugT;
-$('#q').addEventListener('input', () => { clearTimeout(sugT); sugT = setTimeout(suggest, 200); });
+$('#q').addEventListener('input', () => { searchSeq++; searchKey = ''; UNIT = null; SEARCH_STATE.meta = null; $('#results').textContent = ''; $('#results').removeAttribute('aria-busy'); $('#more').textContent = ''; $('#unitinfo').textContent = ''; clearTimeout(sugT); sugT = setTimeout(suggest, 200); });
 $('#sug').addEventListener('click', e => { const d = e.target.closest('[data-id]'); if (!d) return; pickUnit(d.dataset.id, d.dataset.n); });
 function pickUnit(id, n){ clearTimeout(sugT); sugSeq++; UNIT = { id, name: n }; $('#q').value = n; $('#sug').hidden = true; search(); }
 document.addEventListener('click', e => { if (!e.target.closest('#sug') && e.target.id !== 'q'){ clearTimeout(sugT); sugSeq++; $('#sug').hidden = true; } });
 
 async function search(more){
   const q = $('#q').value.replace(/["“”]/g, ' ').trim(); if (!q) return;
+  if (MODE === 'id' && !/^\d{8}$/.test(q)){ toast('請輸入 8 碼統一編號'); return; }
+  const key = JSON.stringify([MODE, q, UNIT?.id || '', $('#f_type').value, $('#f_kw').value.trim(), $('#f_days').value, $('#f_dept').value.trim(), $('#f_child').checked]);
+  if (more && key !== searchKey) return search(false);
+  const seq = ++searchSeq;
+  searchKey = key;
   clearTimeout(sugT); sugSeq++;
   $('#sug').hidden = true;
   const box = $('#results'), moreBox = $('#more');
-  if (!more){ PAGE = 1; SEARCH_STATE.recs = []; SEARCH_STATE.cosHtml = ''; SEARCH_STATE.meta = null; box.innerHTML = '<div class="empty">查詢中…</div>'; $('#unitinfo').innerHTML = ''; } else { PAGE++; moreBox.innerHTML = '<span class="m">載入中…</span>'; }
+  if (!more){ moreBox.textContent = ''; PAGE = 1; SEARCH_STATE.recs = []; SEARCH_STATE.cosHtml = ''; SEARCH_STATE.meta = null; box.innerHTML = '<div class="empty">查詢中…</div>'; $('#unitinfo').innerHTML = ''; } else { PAGE++; moreBox.innerHTML = '<span class="m">載入中…</span>'; }
+  box.setAttribute('aria-busy', 'true');
+  const retry = () => '<button class="b g" id="loadmore">重新載入此頁</button>';
+  const request = async (path, params) => {
+    const k = JSON.stringify([path, params]);
+    try {
+      const result = await api(path, params);
+      if (seq === searchSeq && !more) void vCacheSet('last-search', { k, result });
+      return { result, cached: false };
+    } catch(e){
+      if (!more){
+        const cached = await vCacheGet('last-search');
+        if (cached?.data?.k === k) return { result: cached.data.result, cached: true, savedAt: cached.savedAt };
+      }
+      throw e;
+    }
+  };
+  let cacheInfo = null;
   const want = $('#f_type').value, kw = $('#f_kw').value.trim(), from = dateFrom($('#f_days').value);
   const kwOk = r => !kw || kw.split(/\s+/).every(w => (r.brief?.title || '').includes(w));
 
@@ -1359,31 +1438,36 @@ async function search(more){
     if (from) params.date_from = from;
     params['columns[]'] = LIST_COLS;
     let ret;
-    try { ret = await api('/api/listbyunit', params); } catch(e){ if (more){ PAGE--; moreBox.innerHTML = `<span class="m">載入失敗：${esc(friendlyErr(e))}</span>`; } else box.innerHTML = failMsg(e); return; }
+    try { cacheInfo = await request('/api/listbyunit', params); ret = cacheInfo.result; } catch(e){ if (seq !== searchSeq) return; box.removeAttribute('aria-busy'); if (more){ PAGE--; moreBox.innerHTML = retry(); toast(friendlyErr(e)); } else box.innerHTML = failMsg(e); return; }
+    if (seq !== searchSeq) return;
+    box.removeAttribute('aria-busy');
     const recs = (ret.records || []).filter(r => typeOk(r.brief?.type, want) && kwOk(r));
     const seen = new Set(SEARCH_STATE.recs.map(r => r.date + '/' + r.filename));
     recs.forEach(r => { const k = r.date + '/' + r.filename; if (!seen.has(k)){ seen.add(k); SEARCH_STATE.recs.push(r); } });
     if (!more){
       const units = ret.matched_units || ret.resolved_units || [];
-      SEARCH_STATE.meta = { isUnitMode: true, label: UNIT ? UNIT.name : q, unitCount: units.length, total: ret.total ?? recs.length };
+      SEARCH_STATE.meta = { isUnitMode: true, label: UNIT ? UNIT.name : q, unitCount: units.length, total: ret.total ?? ret.total_records ?? recs.length };
       rememberUnit(UNIT?.id || '', UNIT ? UNIT.name : q);
       const uid = UNIT?.id || units[0]?.unit_id;
-      if (uid) unitStat(uid, units.length > 1 || $('#f_child').checked);
+      if (uid && !cacheInfo.cached) unitStat(uid, units.length > 1 || $('#f_child').checked, seq);
     }
+    if (!more) SEARCH_STATE.meta.cachedAt = cacheInfo.savedAt || null;
     renderSearchResults();
-    const totalPage = ret.total_page || 1;
-    moreBox.innerHTML = PAGE < totalPage ? `<button class="b g" id="loadmore">載入更多（第 ${PAGE + 1} / ${totalPage} 頁）</button>` : '';
+    const totalPage = ret.total_page || ret.total_pages || 1;
+    moreBox.innerHTML = !cacheInfo.cached && PAGE < totalPage ? `<button class="b g" id="loadmore">載入更多（第 ${PAGE + 1} / ${totalPage} 頁）</button>` : '';
     return;
   }
 
   // 標案名稱 / 廠商 / 統編
   const path = { name: 'searchbycompanyname', id: 'searchbycompanyid', title: 'searchbytitle' }[MODE];
   let ret;
-  try { ret = await api('/api/' + path, { query: q, page: PAGE, ...(MODE === 'title' ? { 'columns[]': LIST_COLS } : {}) }); } catch(e){ if (more){ PAGE--; moreBox.innerHTML = `<span class="m">載入失敗：${esc(friendlyErr(e))}</span>`; } else box.innerHTML = failMsg(e); return; }
+  try { cacheInfo = await request('/api/' + path, { query: q, page: PAGE, ...(MODE === 'title' ? { 'columns[]': LIST_COLS } : {}) }); ret = cacheInfo.result; } catch(e){ if (seq !== searchSeq) return; box.removeAttribute('aria-busy'); if (more){ PAGE--; moreBox.innerHTML = retry(); toast(friendlyErr(e)); } else box.innerHTML = failMsg(e); return; }
+  if (seq !== searchSeq) return;
+  box.removeAttribute('aria-busy');
   let recs = ret.records || [];
   if (MODE === 'title') recs = recs.filter(r => typeOk(r.brief?.type, want) && kwOk(r) && (!from || String(r.date) >= from));
   if (!more){
-    SEARCH_STATE.meta = { isUnitMode: false, label: q, total: ret.total_records ?? recs.length };
+    SEARCH_STATE.meta = { isUnitMode: false, label: q, total: ret.total_records ?? ret.total ?? recs.length, cachedAt: cacheInfo.savedAt || null };
     if (MODE !== 'title'){
       const cos = new Map();
       recs.forEach(r => companies(r.brief?.companies || {}).forEach(({ id, name, keys }) => {
@@ -1396,10 +1480,11 @@ async function search(more){
         <button class="b g s openv" data-id="${esc(c.id)}" data-n="${esc(c.name)}">歷次紀錄</button><button class="b s" data-av="${esc(c.id)}" data-n="${esc(c.name)}">追蹤廠商</button></div></div>`).join('');
     }
   }
-  const seenK = new Set(SEARCH_STATE.recs.map(r => r.unit_id + '|' + r.job_number));
-  recs.forEach(r => { const k = r.unit_id + '|' + r.job_number; if (!seenK.has(k)){ seenK.add(k); SEARCH_STATE.recs.push(r); } });
+  const recordKey = r => [r.unit_id, r.job_number, r.date, r.filename || r.brief?.type].join('|');
+  const seenK = new Set(SEARCH_STATE.recs.map(recordKey));
+  recs.forEach(r => { const k = recordKey(r); if (!seenK.has(k)){ seenK.add(k); SEARCH_STATE.recs.push(r); } });
   renderSearchResults();
-  moreBox.innerHTML = PAGE < (ret.total_pages || 1) ? `<button class="b g" id="loadmore">載入更多（第 ${PAGE + 1} / ${ret.total_pages} 頁）</button>` : '';
+  moreBox.innerHTML = !cacheInfo.cached && PAGE < (ret.total_pages || ret.total_page || 1) ? `<button class="b g" id="loadmore">載入更多（第 ${PAGE + 1} / ${ret.total_pages} 頁）</button>` : '';
 }
 $('#more').addEventListener('click', e => { if (e.target.id === 'loadmore') search(true); });
 
@@ -1447,13 +1532,14 @@ renderPresets();
 
 // 機關概況：每年標案數、決標金額、得標廠商排行、單位
 let LAST_UNITSTAT = null;
-async function unitStat(uid, children){
+async function unitStat(uid, children, seq = searchSeq){
   const box = $('#unitinfo');
   box.innerHTML = '<div class="card m">讀取機關概況…</div>';
   const y = new Date().getFullYear() - 1;
   let st;
   try { st = await api('/api/unitstat', { unit_id: uid, date_from: `${y}0101`, top: 10, ...(children ? { include_children: 1 } : {}) }); }
-  catch(e){ box.innerHTML = ''; return; }
+  catch(e){ if (seq === searchSeq) box.innerHTML = ''; return; }
+  if (seq !== searchSeq) return;
   LAST_UNITSTAT = { uid, st };
   const years = (st.years || []).slice(-2);
   const uname = st.unit_name || UNIT?.name || '';
@@ -1489,10 +1575,16 @@ $('#q').onkeydown = e => {
     e.preventDefault(); sugIdx = (sugIdx + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length;
     items.forEach((x, i) => x.classList.toggle('on', i === sugIdx)); items[sugIdx].scrollIntoView({ block: 'nearest' }); return;
   }
-  if (e.key === 'Enter'){ if (!$('#sug').hidden && sugIdx >= 0 && items[sugIdx]) pickUnit(items[sugIdx].dataset.id, items[sugIdx].dataset.n); else search(); }
+  if (e.key === 'Escape'){ $('#sug').hidden = true; return; }
+  if (e.key === 'Enter' && !e.isComposing){ if (!$('#sug').hidden && sugIdx >= 0 && items[sugIdx]) pickUnit(items[sugIdx].dataset.id, items[sugIdx].dataset.n); else search(); }
 };
-['#f_type', '#f_days', '#f_child'].forEach(sel => $(sel).addEventListener('change', () => { if ($('#q').value.trim()) search(); }));
-['#f_budget', '#f_open'].forEach(sel => $(sel).addEventListener('change', () => { if (SEARCH_STATE.meta) renderSearchResults(); }));
+['#f_type', '#f_days', '#f_child', '#f_dept', '#f_kw'].forEach(sel => $(sel).addEventListener('change', () => { if ($('#q').value.trim()) search(); }));
+['#f_budget', '#f_open', '#f_due'].forEach(sel => $(sel).addEventListener('change', () => { if (SEARCH_STATE.meta) renderSearchResults(); }));
+$('#reset-filters').onclick = () => {
+  for (const id of ['f_type','f_dept','f_kw','f_budget','f_due']) $('#'+id).value = '';
+  $('#f_days').value = '30'; $('#f_open').checked = false; $('#f_child').checked = true;
+  if ($('#q').value.trim()) search();
+};
 $('#results').addEventListener('change', e => {
   if (e.target.id === 's-sort'){ SEARCH_STATE.sort = e.target.value; renderSearchResults(); }
 });
@@ -1729,18 +1821,18 @@ $('#savetok').onclick = () => { S.token = $('#tok').value.trim(); TOKEN_BAD = fa
 const tenderCache = new Map();
 let LAST_TENDER_CTX = null;
 function rocToDate(s){
-  const str = String(s || '');
-  let m = str.match(/(\d{4})[-/](\d{1,2})[-/](\d{1,2})(?:\s+(\d{1,2}):(\d{2}))?/);
-  if (m) return new Date(+m[1], m[2] - 1, +m[3], +(m[4] || 23), +(m[5] || 59));
-  m = str.match(/(\d{2,3})\/(\d{1,2})\/(\d{1,2})(?:\s+(\d{1,2}):(\d{2}))?/);
+  const m = String(s || '').match(/(\d{2,4})[-/](\d{1,2})[-/](\d{1,2})(?:[T\s]+(\d{1,2}):(\d{2}))?/);
   if (!m) return null;
-  return new Date(+m[1] + 1911, m[2] - 1, +m[3], +(m[4] || 23), +(m[5] || 59));
+  const y = +m[1] + (m[1].length < 4 ? 1911 : 0), mo = +m[2], d = +m[3], h = +(m[4] ?? 23), min = +(m[5] ?? 59);
+  if (mo < 1 || mo > 12 || d < 1 || d > new Date(Date.UTC(y, mo, 0)).getUTCDate() || h > 23 || min > 59) return null;
+  return new Date(Date.UTC(y, mo - 1, d, h - 8, min));
 }
 function countdown(s){
   const d = rocToDate(s); if (!d) return '';
   if (d < Date.now()) return '已截止';
-  const days = Math.ceil((d - Date.now()) / 86400000);
-  return days > 1 ? `剩 ${days} 天` : days === 1 ? '明天截止' : days === 0 ? '今天截止' : '已截止';
+  const day = t => Math.floor((+t + 8 * 3600000) / 86400000);
+  const days = day(d) - day(Date.now());
+  return days > 1 ? `剩 ${days} 天` : days === 1 ? '明天截止' : '今天截止';
 }
 function tenderSummary(recs){
   // 同一欄位以最新公告為準；欄位名稱看最後一段（例如「採購資料:預算金額」「已公告資料:預算金額」都算預算）
@@ -2414,7 +2506,7 @@ function renderFresh(){
     el.className = 'fresh warn';
     const mins = F.since ? Math.round((Date.now() - new Date(F.since)) / 60000) : 0;
     el.innerHTML = F.retrying ? '⏳ 正在重新連線資料來源…' : !navigator.onLine ? '📴 目前沒有網路，先顯示上次抓到的資料，連上網路後會自動更新。' :
-      `⚠ 資料來源暫時連不上${mins >= 5 ? `（已 ${mins} 分鐘）` : ''}，先顯示上次的資料，每 2 分鐘會自動再試。 <button class="b g s" id="fresh-retry" style="padding:2px 10px">重試</button>${mins >= 30 ? `<br>急著查的話可以到 <a href="https://web.pcc.gov.tw/" target="_blank" rel="noopener">政府電子採購網</a> 手動查詢。` : ''}`;
+      `⚠ 資料來源暫時連不上${mins >= 5 ? `（已 ${mins} 分鐘）` : ''}，先顯示上次的資料，每 2 分鐘會自動再試。 <button class="b g s" id="fresh-retry" style="padding:2px 10px">重試</button><br>${F.lastOk ? '上次確認資料日期：' + esc(String(F.lastOk).slice(0,10)) + '。' : ''}可到 <a href="https://web.pcc.gov.tw/" target="_blank" rel="noopener">政府電子採購網</a> 手動查詢。`;
     $('#fresh-retry')?.addEventListener('click', () => checkFresh(true));
     return;
   }
@@ -2431,7 +2523,7 @@ function renderFresh(){
     el.innerHTML = `⚠ 資料只更新到 ${label}，已經 ${lag} 個上班日沒有新資料（遇到連假可能是正常的）。資料來源可能暫停，最近的新標案請到 <a href="https://web.pcc.gov.tw/" target="_blank" rel="noopener">政府電子採購網</a> 手動確認。`;
   } else {
     el.className = 'fresh';
-    el.innerHTML = `<i></i>資料最新到 ${label}${lag ? `（${lag} 個上班日前）` : ''}・${fmtTime(F.checked)} 檢查${F.backup ? '（備援確認）' : ''}`;
+    el.innerHTML = `<i></i>資料最新到 ${label}${lag ? `（${lag} 個上班日前）` : ''}・${fmtTime(F.checked)} 檢查${F.backup ? '（同來源搜尋推估，非完整資料日期）' : ''}`;
   }
 }
 // 資料來源檢查（含備援）：
@@ -2808,6 +2900,7 @@ async function handleHash(){
     $('#f_kw').value = p.get('kw') || '';
     $('#f_budget').value = p.get('budget') || '';
     $('#f_open').checked = p.get('open') === '1';
+    $('#f_due').value = p.get('due') || '';
     $('#f_child').checked = p.get('child') !== '0';
     SEARCH_STATE.sort = p.get('sort') || 'date';
     search();
@@ -2828,14 +2921,63 @@ async function checkVersion(){
 }
 checkVersion();
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') checkVersion(); });
-window.addEventListener('online', () => setTimeout(() => checkFresh(true), 1500));
+let notificationBusy = false;
+function notificationSupported(){ return 'Notification' in window && 'serviceWorker' in navigator; }
+function renderNotify(){
+  const supported = notificationSupported();
+  $('#notify-toggle').disabled = !supported;
+  $('#notify-toggle').textContent = S.notifyEnabled ? '停用系統通知' : '啟用系統通知';
+  $('#notify-status').textContent = !supported ? '此瀏覽器不支援。' : Notification.permission === 'denied' ? '已被瀏覽器封鎖，請從網站權限重新開啟。' : S.notifyEnabled && Notification.permission === 'granted' ? '已啟用' : '未啟用';
+}
+$('#notify-toggle').onclick = async () => {
+  if (S.notifyEnabled){ S.notifyEnabled = false; saveLocal(); renderNotify(); return; }
+  if (!notificationSupported()) return;
+  try {
+    S.notifyEnabled = (await Notification.requestPermission()) === 'granted';
+    saveLocal(); renderNotify();
+    if (S.notifyEnabled) void notifyUpdates([]);
+  } catch(e){ toast('無法啟用系統通知'); }
+};
+async function notifyUpdates(events){
+  if (notificationBusy || !S.notifyEnabled || !notificationSupported() || Notification.permission !== 'granted') return;
+  notificationBusy = true;
+  try {
+    const reg = await navigator.serviceWorker.getRegistration();
+    if (!reg?.active) return;
+    const now = Date.now(), prior = S.deadlineReminders || {};
+    const due = S.tenders.filter(t => {
+      const L = t.last || {}, d = rocToDate(L.deadline || t.deadline);
+      return !t.archived && !L.award && !/決標/.test(L.status || t.type || '') && d && +d > now && +d <= now + 3 * 86400000 &&
+        prior[[t.unit_id,t.job_number].join('|')] !== +d;
+    });
+    if (events.length) await reg.showNotification('標案追蹤：新公告', { body: `有 ${events.length} 則新動態，開啟網站查看。`, tag:'tender-news' });
+    if (due.length){
+      await reg.showNotification('截標提醒', { body: `有 ${due.length} 件追蹤標案將於 3 天內截標。`, tag:'tender-deadline' });
+      for (const t of due) prior[[t.unit_id,t.job_number].join('|')] = +rocToDate(t.last?.deadline || t.deadline);
+      S.deadlineReminders = Object.fromEntries(Object.entries(prior).filter(([,d]) => d > now));
+      saveLocal();
+    }
+  } catch(e){ /* 權限可能被撤銷，不影響追蹤更新。 */ }
+  finally { notificationBusy = false; }
+}
+renderNotify();
+function autoRefresh(){
+  if (document.visibilityState !== 'visible' || !navigator.onLine || busy) return;
+  void notifyUpdates([]);
+  if (!(S.tenders.some(t => !t.archived) || S.vendors.length)) return;
+  const last = Math.max(Date.parse(S.lastCheck) || 0, Date.parse(S.lastAttempt) || 0);
+  if (Date.now() - last >= 10 * 60000){ S.lastAttempt = new Date().toISOString(); saveLocal(); refresh(); }
+}
+window.addEventListener('online', () => setTimeout(() => { checkFresh(true); autoRefresh(); }, 1500));
+document.addEventListener('visibilitychange', autoRefresh);
+setInterval(autoRefresh, 60000);
 window.addEventListener('offline', () => renderFresh());
 // 離線快取：沒網路也能打開，看上次的資料
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
 window.addEventListener('hashchange', handleHash);
 // 打開就自動更新（距離上次超過 10 分鐘）
-if ((S.tenders.length || S.vendors.length) && (!S.lastCheck || Date.now() - new Date(S.lastCheck) > 10 * 60 * 1000)) refresh();
-else if (S.company?.name && S.recs && Date.now() - new Date(S.recs.built) > 6 * 3600000) runRecs();
+autoRefresh();
+if (!busy && S.company?.name && S.recs && Date.now() - new Date(S.recs.built) > 6 * 3600000) runRecs();
 </script>
 </body>
 </html>
