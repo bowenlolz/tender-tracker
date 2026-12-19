@@ -471,7 +471,7 @@ table.mini td:not(:first-child),table.mini th:not(:first-child){text-align:right
 const API = 'https://pcc-api.openfun.app';
 const VIEWER = 'https://openfunltd.github.io/pcc-viewer';
 const KEY = 'pcc_standalone_v1';
-const APP_VER = '20261220004604';
+const APP_VER = '20261220005649';
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const num = n => (n == null || n === '') ? '' : Number(n).toLocaleString('en-US');
@@ -564,7 +564,21 @@ const RESULTS = [{ k: 'won', label: '已得標', cls: 'ok' }, { k: 'lost', label
 function outcomeOf(t){
   const L = t.last || {}, me = S.company?.name;
   const r = RESULTS.find(x => x.k === t.result); if (r) return { k: r.k, label: r.label === '已得標' ? '我們得標' : r.label, cls: r.cls };
-  if (t.stage === 'won' || (me && (L.winners || []).includes(me))) return { k: 'won', label: '我們得標', cls: 'ok' };
+  return autoOutcome(t);
+}
+// 自動判斷：先看決標公告的投標廠商名單（用統編比對，沒有統編才比名稱）
+function myBid(L){
+  const id = String(S.company?.id || '').trim(), name = (S.company?.name || '').trim();
+  if (!L.bidders?.length || (!id && !name)) return null;
+  return L.bidders.find(b => (id && b.id === id) || (name && b.name === name)) || false;
+}
+function autoOutcome(t){
+  const L = t.last || {}, me = S.company?.name;
+  if (t.stage === 'won') return { k: 'won', label: '我們得標', cls: 'ok' };
+  const mb = myBid(L);
+  if (mb) return mb.won ? { k: 'won', label: '我們得標', cls: 'ok' } : { k: 'lost', label: '未得標', cls: 'no' };
+  if (mb === false && AWARDED(L.status)) return { k: 'nobid', label: '未投標', cls: '' };
+  if (me && (L.winners || []).includes(me)) return { k: 'won', label: '我們得標', cls: 'ok' };
   if (t.stage === 'bid' && AWARDED(L.status)) return { k: 'lost', label: '未得標', cls: 'no' };
   if (t.stage === 'drop') return { k: 'drop', label: '放棄／未得標', cls: 'no' };
   if (AWARDED(L.status)) return { k: 'other', label: '他廠得標', cls: '' };
@@ -902,6 +916,14 @@ async function checkTender(t, newEvents){
     L.budget = amount(pick(d, /預算金額$/)) || L.budget;
     L.award = amount(pick(d, /總決標金額$/)) || L.award;
     const w = winners(r); if (w.length) L.winners = w;
+    // 決標公告的投標廠商名單：用來自動判斷我們是已得標、未得標還是未投標
+    if (AWARDED(r.brief?.type)){
+      const n = {};
+      for (const [k, v] of Object.entries(d)){ const m = k.match(/^投標廠商:投標廠商(\d+):(廠商代碼|廠商名稱|是否得標)$/); if (m) (n[m[1]] ||= {})[m[2]] = v; }
+      let list = Object.values(n).map(b => ({ id: String(b['廠商代碼'] || '').trim(), name: String(b['廠商名稱'] || '').trim(), won: b['是否得標'] === '是' }));
+      if (!list.length && r.brief?.companies){ const c = r.brief.companies; list = (c.ids || []).map((id, i) => ({ id: String(id), name: (c.names || [])[i] || '', won: (L.winners || []).includes((c.names || [])[i]) })); }
+      if (list.length) L.bidders = list;
+    }
     L.official = d.url || L.official;
     L.timeline.push({ date: r.date, type: r.brief?.type });
     const rid = r.date + '/' + r.filename, isNew = !seen.has(rid);
@@ -926,6 +948,7 @@ async function checkTender(t, newEvents){
   L.round = fr.at(-1)?.n || 0; L.posted = fr.at(-1)?.posted || ''; L.lastFail = fl.at(-1)?.fail?.reason || ''; L.fails = fl.length;
   L.status = t.wait_formal && !t.formal_found && (onlyView || !L.timeline.length) ? '等待正式上網' : (L.timeline.at(-1)?.type || '查無資料');
   t.title = t.title || L.title; t.unit = unitName;
+  L.checkedAt = new Date().toISOString();
   t.last = L;
 }
 
@@ -991,12 +1014,15 @@ async function refresh(opts = {}){
     toast(S.fresh?.limited ? '資料來源限流中，先保留上次的資料，稍後自動再試' : '資料來源暫時連不上，先保留上次的資料，稍後會自動再試');
     return;
   }
-  const active = S.tenders.filter(t => !t.archived);
+  const needAward = t => t.archived && !t.result && Date.now() - new Date(t.archived) < 180 * 86400000 && !(AWARDED(t.last?.status) && t.last?.bidders) && !/無法決標|廢標|取消/.test(t.last?.status || '');
+  const active = S.tenders.filter(t => !t.archived), watchHist = S.tenders.filter(needAward);
   let targets = active, scan = null;
   if (!opts.full && !S.fresh?.backup){
     try { scan = await scanDays(S.fresh?.latest, (i, n) => { btn.textContent = `比對公告 ${i + 1}/${n}`; }); } catch(e){ scan = null; }
     if (scan) targets = active.filter(t => needsCheck(t, scan));
   }
+  // 歷史標案還沒有決標結果的：有新公告才查；已決標但舊資料沒有投標廠商名單的，補查一次
+  targets = targets.concat(watchHist.filter(t => !scan || needsCheck(t, scan) || (AWARDED(t.last?.status) && !t.last?.bidders)));
   const vTargets = scan ? S.vendors.filter(v => v.error || !v.last || (v.id && scan.coIds.has(String(v.id))) || (v.name && scan.coNames.has(v.name))) : S.vendors;
   const jobs = [...targets.map(t => ['t', t]), ...vTargets.map(v => ['v', v])];
   const prevSt = new Map(S.tenders.map(t => [t, t.last?.status]));
@@ -1018,7 +1044,7 @@ async function refresh(opts = {}){
   S.lastScan = { mode: scan ? 'quick' : 'full', checked: targets.length, total: active.length };
   // 追蹤期間新出現決標公告 → 自動移到歷史標案
   let nArch = 0;
-  if (autoOn('award')) S.tenders.forEach(t => { if (!t.archived && !t.keep && prevSt.get(t) && !AWARDED(prevSt.get(t)) && AWARDED(t.last?.status)){ archiveTender(t, '已決標'); const me = S.company?.name; if (me && (t.last?.winners || []).includes(me)) t.result = 'won'; else if (t.stage === 'bid') t.result = 'lost'; nArch++; } });
+  if (autoOn('award')) S.tenders.forEach(t => { if (!t.archived && !t.keep && prevSt.get(t) && !AWARDED(prevSt.get(t)) && AWARDED(t.last?.status)){ archiveTender(t, '已決標'); nArch++; } });
   save(); render();
   void notifyUpdates(newEvents);
   if (nArch) setTimeout(() => toast(`${nArch} 件標案已決標，已移到「歷史標案」`), 3000);
@@ -1057,7 +1083,7 @@ function histListHtml(){
       <div class="row">
         <span class="tag ${o.cls}">${esc(o.label)}</span><span class="tag ${typeCls(status)}">${esc(status)}</span>${st && t.stage !== 'won' && t.stage !== 'drop' ? `<span class="tag">${esc(st.label)}</span>` : ''}
         <span class="sp"></span>
-        <select class="res-sel" data-res="${i}" aria-label="投標結果"><option value="">結果：自動判斷</option>${RESULTS.map(r => `<option value="${r.k}" ${t.result === r.k ? 'selected' : ''}>${r.label}</option>`).join('')}</select>
+        <select class="res-sel" data-res="${i}" aria-label="投標結果"><option value="">自動判斷（${esc(autoOutcome(t).label)}）</option>${RESULTS.map(r => `<option value="${r.k}" ${t.result === r.k ? 'selected' : ''}>${r.label}</option>`).join('')}</select>
         <button class="b g s" data-unarch="${i}">移回追蹤</button>
         <details class="more"><summary aria-label="更多動作">⋯</summary><div class="menu"><button class="danger" data-del="tenders" data-i="${i}">🗑 刪除</button></div></details>
       </div>
