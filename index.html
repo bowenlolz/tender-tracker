@@ -452,7 +452,7 @@ table.mini td:not(:first-child),table.mini th:not(:first-child){text-align:right
       <div class="t">選填：歐噴 API token</div>
       <p class="m">建議填寫：免費 API 沒填 token 時查詢速度受限，追蹤項目多時更新會比較慢或失敗。到 <a href="https://data.openfun.tw/user" target="_blank" rel="noopener">data.openfun.tw</a> 免費申請。</p>
       <input id="tok" type="password" autocomplete="off" placeholder="ofk_...">
-      <div class="row" style="margin-top:8px"><button class="b g" id="savetok">儲存</button></div>
+      <div class="row" style="margin-top:8px"><button class="b g" id="savetok">儲存並測試</button><button class="b g" id="testtok">測試 token</button></div>
       <div class="m" id="tok-msg" style="margin-top:6px;color:var(--no)"></div>
     </div>
     <div class="card m">平常「立即更新」只細查有新公告的標案；每 7 天會自動完整檢查一次。<button class="b g s" id="full-refresh" style="display:block;margin:8px 0 12px">完整重新檢查所有標案</button>資料來源：g0v／歐噴 <a href="https://pcc-api.openfun.app/" target="_blank" rel="noopener">pcc-api</a>，收集自政府電子採購網，每日更新，可能比採購網晚幾小時到一天；正式投標請以<a href="https://web.pcc.gov.tw/" target="_blank" rel="noopener">政府電子採購網</a>為準。個人、非營利使用。</div>
@@ -466,7 +466,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
 const API = 'https://pcc-api.openfun.app';
 const VIEWER = 'https://openfunltd.github.io/pcc-viewer';
 const KEY = 'pcc_standalone_v1';
-const APP_VER = '20261219231824';
+const APP_VER = '20261219233850';
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const num = n => (n == null || n === '') ? '' : Number(n).toLocaleString('en-US');
@@ -1854,7 +1854,38 @@ async function startScan(){
 }
 $('#sync-scan').onclick = startScan;
 $('#tok').value = S.token || '';
-$('#savetok').onclick = () => { S.token = $('#tok').value.trim(); TOKEN_BAD = false; const m = $('#tok-msg'); if (m) m.textContent = ''; save(); toast(S.token ? '已儲存，下次查詢會使用這組 token' : '已清除 token'); };
+// 貼上時常多帶「Bearer 」、引號、換行或全形空白，先清乾淨
+const cleanToken = v => String(v || '').replace(/[\s\u3000]+/g, '').replace(/^["'「『]+|["'」』]+$/g, '').replace(/^Bearer/i, '');
+// 測試 token：用只有帶有效 token 才能查的端點確認，並分辨「token 錯誤」「被限流」「網路不通」
+async function testToken(tok){
+  const m = $('#tok-msg'), say = (t, ok) => { m.style.color = ok ? 'var(--ok)' : 'var(--no)'; m.textContent = t; };
+  if (!tok){ say('還沒有填 token。'); return; }
+  if (!/^[A-Za-z0-9_\-.]{16,}$/.test(tok)) say('⚠ token 格式看起來不對（應該是一長串英數字，常見開頭 ofk_），請確認有完整複製。');
+  else say('測試中…', true);
+  const url = `${API}/api/listrecentrefusedvendor?limit=1`;
+  const ctl = new AbortController(), tm = setTimeout(() => ctl.abort(), 15000);
+  try {
+    const r = await fetch(url, { headers: { Authorization: 'Bearer ' + tok }, signal: ctl.signal });
+    if (r.ok){ TOKEN_BAD = false; clearLimited(); say('✓ token 有效，已啟用：不再受訪客限流，每次可查 30 個欄位。', true); return true; }
+    if (r.status === 401 || r.status === 403){ say('✗ token 無效或已過期（資料來源回應 ' + r.status + '）。請到 data.openfun.tw/user 用「網頁申請」重新取得長期 token。'); return false; }
+    if (r.status === 429){ say('⏸ 目前這個網路被限流中，暫時無法確認 token，稍後再按「測試 token」。'); return null; }
+    say('資料來源回應 ' + r.status + '，請稍後再試。'); return null;
+  } catch(e){
+    if (e.name === 'AbortError'){ say('資料來源回應太慢，請稍後再試。'); return null; }
+    // 瀏覽器只看到「連不上」：用不帶 token 的查詢比對，判斷是 token 錯還是網路／限流
+    let plainOk = false; try { const r2 = await fetch(`${API}/api/getinfo`); plainOk = r2.ok; } catch(e2){}
+    if (plainOk){ say('✗ token 無效或已過期：帶這組 token 會被資料來源拒絕，不帶反而正常。請到 data.openfun.tw/user 用「網頁申請」重新取得（網頁申請的 token 永不過期；給 AI 工具的授權碼只有 24 小時）。'); return false; }
+    const kind = await classifyFail();
+    say(kind === 'limited' ? '⏸ 目前這個網路被限流中，暫時無法確認 token，約幾分鐘到一小時後再按「測試 token」。' : kind === 'offline' ? '目前沒有網路。' : '連不上資料來源，請確認網路後再試。');
+    return null;
+  } finally { clearTimeout(tm); }
+}
+$('#savetok').onclick = async () => {
+  const t = cleanToken($('#tok').value); $('#tok').value = t; S.token = t; TOKEN_BAD = false; save();
+  if (!t){ $('#tok-msg').textContent = ''; toast('已清除 token'); return; }
+  toast('已儲存，正在測試…'); const ok = await testToken(t); if (ok === false) TOKEN_BAD = true;
+};
+$('#testtok').onclick = async () => { const t = cleanToken($('#tok').value) || S.token; const ok = await testToken(t); if (ok === false && t === S.token) TOKEN_BAD = true; };
 
 
 // ---------- 標案詳細資料 ----------
