@@ -58,8 +58,6 @@ header{padding:18px 18px 8px;max-width:900px;margin:auto;display:flex;align-item
 h1{font-size:26px;margin:0;letter-spacing:.04em;color:var(--brand)}
 h1::after{content:'';display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--hot-bg);margin-left:3px;vertical-align:super}
 #updated{font-size:13px;color:var(--muted)}
-.icon-btn{border:1px solid var(--line);background:var(--card);color:var(--ink);width:38px;height:38px;border-radius:10px;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;font-size:17px;padding:0;flex:none}
-.icon-btn:hover{border-color:var(--primary)}
 nav{position:sticky;top:0;z-index:5;background:var(--nav-bg);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);border-bottom:1px solid var(--line)}
 nav .in{display:flex;gap:4px;max-width:900px;margin:auto;padding:6px 12px;overflow-x:auto;scrollbar-width:none;-ms-overflow-style:none}
 nav .in::-webkit-scrollbar{display:none}
@@ -328,7 +326,6 @@ table.mini td:not(:first-child),table.mini th:not(:first-child){text-align:right
 <header>
   <h1>標案追蹤</h1>
   <span id="updated" class="sp">尚未檢查</span>
-  <button class="icon-btn" id="theme-btn" title="切換深淺色模式" aria-label="切換深淺色模式">🌙</button>
   <button class="b" id="refresh">立即更新</button>
   <div class="bar" id="bar" style="flex-basis:100%"><i></i></div>
   <div class="m" id="status" role="status" style="flex-basis:100%;min-height:0"></div>
@@ -480,7 +477,7 @@ table.mini td:not(:first-child),table.mini th:not(:first-child){text-align:right
 const API = 'https://pcc-api.openfun.app';
 const VIEWER = 'https://openfunltd.github.io/pcc-viewer';
 const KEY = 'pcc_standalone_v1';
-const APP_VER = '20261220100937';
+const APP_VER = '20261220101953';
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const num = n => (n == null || n === '') ? '' : Number(n).toLocaleString('en-US');
@@ -3215,7 +3212,6 @@ function applyTheme(pref){
   const dark = mode === 'dark' || (mode === 'auto' && darkMQ?.matches);
   document.documentElement.dataset.theme = dark ? 'dark' : 'light';
   const meta = $('#meta-theme'); if (meta) meta.content = dark ? '#0f172a' : '#1e293b';
-  const btn = $('#theme-btn'); if (btn){ btn.textContent = dark ? '☀️' : '🌙'; btn.title = dark ? '切換為淺色模式' : '切換為深色模式'; }
   document.querySelectorAll('#theme-seg button').forEach(b => b.classList.toggle('on', b.dataset.th === mode));
 }
 function applyDateFmt(fmt){
@@ -3223,11 +3219,6 @@ function applyDateFmt(fmt){
   const cur = S.dateFmt || 'ad';
   document.querySelectorAll('#datefmt-seg button').forEach(b => b.classList.toggle('on', b.dataset.df === cur));
 }
-$('#theme-btn').onclick = () => {
-  const isDark = document.documentElement.dataset.theme === 'dark';
-  applyTheme(isDark ? 'light' : 'dark'); saveLocal();
-  toast(isDark ? '已切換為淺色模式' : '已切換為深色模式');
-};
 document.querySelectorAll('#theme-seg button').forEach(b => b.onclick = () => { applyTheme(b.dataset.th); saveLocal(); });
 document.querySelectorAll('#datefmt-seg button').forEach(b => b.onclick = () => {
   applyDateFmt(b.dataset.df); saveLocal(); render(); renderRecs(); if (SEARCH_STATE.meta) renderSearchResults();
