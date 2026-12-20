@@ -56,10 +56,10 @@ html[data-theme="dark"]{
 html[data-accent="orange"]{
   --bg:#f5f5f4; --bg-top:#efedeb; --card:#ffffff; --ink:#1c1917; --muted:#57534e; --line:#e2dfdc;
   --primary:#c2410c; --primary-soft:#ffedd5; --on-primary:#ffffff; --brand:#292524;
-  --accent:#a16207; --accent-soft:#fef9c3; --hot-bg:#1c1917; --hot-ink:#facc15;
+  --accent:#b45309; --accent-soft:#fef3c7; --hot-bg:#1c1917; --hot-ink:#fcd34d;
   --nav-bg:rgba(255,255,255,.94); --sheet-top:rgba(255,255,255,.96); --input-bg:#ffffff; --seg-on:#ffffff;
   --nav-on-bg:#292524; --nav-on-ink:#fdba74;
-  --hl-bg:#fef9c3; --hl-line:#facc15; --hl-ink:#854d0e; --urgent-bg:#fef08a;
+  --hl-bg:#fff7e0; --hl-line:#f6c453; --hl-ink:#8a4b08; --urgent-bg:#fde9a8;
   --toast-bg:#292524; --toast-ink:#ffffff; --slate-soft:#f0eeec; --slate-ink:#44403c;
 }
 html[data-accent="orange"][data-theme="dark"]{
@@ -96,6 +96,7 @@ html[data-accent="contrast"][data-theme="dark"]{
   --amber:#ffd166; --amber-soft:rgba(255,209,102,.16); --rose:#ff9db4; --rose-soft:rgba(255,157,180,.18);
   --shadow:none;
 }
+html[data-accent="orange"] h1::after{background:var(--primary)}
 html[data-accent="contrast"] .card{border-width:1.5px}
 html[data-accent="contrast"] body{background:var(--bg)}
 html[data-accent="contrast"] :focus-visible{outline:3px solid var(--primary);outline-offset:2px}
@@ -162,7 +163,8 @@ input,select,textarea{font:inherit;padding:10px 12px;border:1px solid var(--line
 input:focus,select:focus,textarea:focus{outline:2px solid var(--primary-soft);border-color:var(--primary)}
 textarea{font-size:12px;font-family:ui-monospace,Menlo,monospace;min-height:120px}
 button.b,label.b{font:inherit;font-size:14.5px;border:1px solid var(--primary);background:var(--primary);color:var(--on-primary);padding:8px 14px;border-radius:10px;cursor:pointer;white-space:nowrap}
-button.g,label.g{background:var(--card);color:var(--primary)}
+button.g,label.g{background:var(--card);color:var(--ink);border-color:var(--line)}
+button.g:hover,label.g:hover{border-color:var(--primary);color:var(--primary)}
 button.s{font-size:13px;padding:4px 10px}
 button:disabled{opacity:.5}
 .empty{text-align:center;color:var(--muted);padding:40px 10px}
@@ -247,7 +249,7 @@ table.bid tr.me td{background:var(--hl-bg)}
 .t a,ul.list a,a.open,a.openv{color:var(--ink)}
 .t a:hover,a.open:hover,a.openv:hover{color:var(--primary)}
 a.open,a.openv{text-decoration:none;font-weight:600}
-table.bid a.openv,ul.list a.openv{font-weight:500;color:var(--blue)}
+table.bid a.openv,ul.list a.openv{font-weight:500;color:var(--primary)}
 .tag{background:var(--slate-soft);color:var(--slate-ink)}
 .tag.t-tender{background:var(--blue-soft);color:var(--blue)}
 .tag.wait,.tag.t-view{background:none;color:var(--slate-ink);border:1px dashed var(--muted)}
@@ -334,8 +336,8 @@ table.mini td:not(:first-child),table.mini th:not(:first-child){text-align:right
 .stage-sel{width:auto;padding:3px 8px;font-size:12.5px;border-radius:999px;font-weight:600;border:1px solid var(--line);background:var(--slate-soft);color:var(--slate-ink);cursor:pointer}
 .stage-sel{border-left:4px solid var(--muted)!important;border-radius:8px!important}
 .stage-sel.st-eval{border-left-color:var(--blue)!important}
-.stage-sel.st-prep{border-left-color:var(--accent)!important}
-.stage-sel.st-bid{border-left-color:var(--primary)!important}
+.stage-sel.st-prep{border-left-color:var(--amber)!important}
+.stage-sel.st-bid{border-left-color:var(--violet)!important}
 .stage-sel.st-won{border-left-color:var(--ok)!important;color:var(--ok)}
 .stage-sel.st-drop{border-left-color:var(--no)!important;color:var(--muted)}
 .toolbar{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:10px 12px;margin:0 0 10px;display:flex;gap:8px;align-items:center;flex-wrap:wrap;box-shadow:var(--shadow)}
@@ -531,7 +533,7 @@ table.mini td:not(:first-child),table.mini th:not(:first-child){text-align:right
 const API = 'https://pcc-api.openfun.app';
 const VIEWER = 'https://openfunltd.github.io/pcc-viewer';
 const KEY = 'pcc_standalone_v1';
-const APP_VER = '20261220103836';
+const APP_VER = '20261220104929';
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const num = n => (n == null || n === '') ? '' : Number(n).toLocaleString('en-US');
