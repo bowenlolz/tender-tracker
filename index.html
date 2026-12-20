@@ -126,9 +126,9 @@ nav button .ic{display:none}
   nav{position:fixed;top:auto;bottom:0;left:0;right:0;border-bottom:0;border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom)}
   nav .in{padding:4px 4px 2px;gap:0;justify-content:space-around}
   nav button{flex:1 1 0;display:flex;flex-direction:column;align-items:center;gap:0;padding:5px 2px 4px;font-size:11.5px;border-radius:12px;position:relative;min-width:0}
-  nav button .ic{display:block;font-size:21px;line-height:1.15;filter:grayscale(.6);opacity:.75}
+  nav button .ic{display:block;width:23px;height:23px;margin:1px 0 2px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
   nav button.on{background:none;color:var(--primary);font-weight:700}
-  nav button.on .ic{filter:none;opacity:1}
+  nav button.on .ic{stroke-width:2.1}
   nav .badge{position:absolute;top:1px;left:calc(50% + 6px);margin:0}
   main{padding-bottom:calc(92px + env(safe-area-inset-bottom))}
   .toast{bottom:calc(84px + env(safe-area-inset-bottom))}
@@ -381,11 +381,11 @@ table.mini td:not(:first-child),table.mini th:not(:first-child){text-align:right
   <div id="newver" hidden style="flex-basis:100%;margin-top:6px"><button class="b" id="newver-b" style="width:100%">有新版本，點這裡更新</button></div>
 </header>
 <nav><div class="in">
-  <button data-tab="events" class="on"><span class="ic">🏠</span>首頁<span class="badge" id="badge" hidden></span></button>
-  <button data-tab="tenders"><span class="ic">📋</span>標案</button>
-  <button data-tab="vendors"><span class="ic">🏢</span>廠商</button>
-  <button data-tab="search"><span class="ic">🔍</span>搜尋</button>
-  <button data-tab="backup"><span class="ic">⚙️</span>設定</button>
+  <button data-tab="events" class="on"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10.5 12 4l8 6.5V20a1 1 0 0 1-1 1h-4.5v-6h-5v6H5a1 1 0 0 1-1-1z"/></svg>首頁<span class="badge" id="badge" hidden></span></button>
+  <button data-tab="tenders"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 4h6v3H9zM8.5 11.5h7M8.5 15.5h5"/></svg>標案</button>
+  <button data-tab="vendors"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 21V8l6-3v16M10 21V3h10v18M3 21h18M13.5 7.5h3M13.5 11h3M13.5 14.5h3M6.5 11h1M6.5 14.5h1"/></svg>廠商</button>
+  <button data-tab="search"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6"/><path d="m15 15 5 5"/></svg>搜尋</button>
+  <button data-tab="backup"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg>設定</button>
 </div></nav>
 <main>
   <section id="events" class="on">
@@ -531,7 +531,7 @@ table.mini td:not(:first-child),table.mini th:not(:first-child){text-align:right
 const API = 'https://pcc-api.openfun.app';
 const VIEWER = 'https://openfunltd.github.io/pcc-viewer';
 const KEY = 'pcc_standalone_v1';
-const APP_VER = '20261220102920';
+const APP_VER = '20261220103836';
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const num = n => (n == null || n === '') ? '' : Number(n).toLocaleString('en-US');
