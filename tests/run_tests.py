@@ -139,7 +139,8 @@ class Ctx:
 
 
 def base_seed(**k):
-    s = {'archInit': 1, 'lastCheck': '2026-12-20T00:00:00Z', 'vendors': [], 'company': {'id': ME[0], 'name': ME[1]}, 'tenders': []}
+    # lastCheck 設為現在，避免開頁就自動更新、讓測試結果跟執行時間有關
+    s = {'archInit': 1, 'lastCheck': datetime.datetime.now(datetime.timezone.utc).isoformat(), 'vendors': [], 'company': {'id': ME[0], 'name': ME[1]}, 'tenders': []}
     s.update(k); return s
 
 
@@ -315,6 +316,117 @@ async def quick_refresh_skips_rescan(ctx):
     second = len([c for c in ctx.mock.calls if 'listbydate' in c])
     check(first >= 1, '第一次快速更新應掃描最新一天的公告')
     check(second == 0, f'6 小時內第二次快速更新不應重複下載整天公告（實際 {second} 次）')
+    ctx.no_errors()
+
+
+XSS = '<img src=x onerror="window.__xss=(window.__xss||0)+1">'
+
+
+@test
+async def xss_in_titles_and_names(ctx):
+    comp = brief_award('A', 't', 1, 1, [('1', XSS, True)])['brief']['companies']
+    ctx.mock.tenders = {'A': [{'date': 20261201, 'filename': 'A1', 'brief': {'type': '公開招標公告', 'title': 'A' + XSS}, 'detail': {'機關資料:機關名稱': XSS, '其他:履約地點': XSS}, 'unit_id': '1.1', 'job_number': 'A', 'unit_name': XSS},
+                              {'date': 20261215, 'filename': 'A2', 'brief': {'type': '決標公告', 'title': 'A' + XSS, 'companies': comp}, 'detail': {'投標廠商:投標廠商1:廠商名稱': XSS, '投標廠商:投標廠商1:廠商代碼': '1', '投標廠商:投標廠商1:是否得標': '是'}, 'unit_id': '1.1', 'job_number': 'A'}]}
+    ctx.mock.unit_awards = [brief_award('P%d' % i, 'A' + XSS, 1000, 900, [('9', XSS, True), ('8', '乙' + XSS, False)]) for i in range(6)]
+    p = await ctx.start(base_seed(tenders=[dict(tracked('A'), title='T' + XSS, note=XSS)], vendors=[{'id': '1', 'name': XSS, 'note': XSS}],
+                                  events=[{'kind': XSS, 'title': XSS, 'unit': XSS, 'headline': XSS, 'date': 20261201, 'u': '1.1', 'j': 'A'}], company={'id': '1', 'name': XSS}))
+    await ctx.refresh()
+    for tab in ['events', 'tenders', 'vendors', 'backup']:
+        await p.click(f'nav [data-tab={tab}]')
+    await p.evaluate("openTender('1.1','A')"); await p.wait_for_selector('#pr-run'); await p.click('#pr-run')
+    await p.wait_for_selector('#pr-body .kpi', timeout=20000)
+    check(await p.evaluate('window.__xss||0') == 0, '標題或廠商名稱中的 HTML 被執行了')
+    ctx.no_errors()
+
+
+@test
+async def malformed_api_responses(ctx):
+    class M(Mock):
+        async def handle(self, route):
+            u = route.request.url
+            if '/api/getinfo' in u:
+                return await self.json(route, {'最新資料時間': '2026-12-18T00:00:00+08:00'})
+            if 'job_number=H' in u:
+                return await route.fulfill(status=502, headers=H, content_type='text/html', body='<html>Bad gateway</html>')
+            if 'job_number=N' in u:
+                return await self.json(route, {'records': None})
+            if 'job_number=X' in u:
+                return await self.json(route, {'records': [{'date': None, 'brief': None, 'detail': None}, {'date': '20261201', 'brief': {'type': None, 'companies': {'name_key': None}}, 'detail': {'決標資料:總決標金額': '不詳'}}]})
+            if 'job_number=E' in u:
+                return await route.fulfill(status=200, headers=H, content_type='application/json', body='')
+            return await super().handle(route)
+    ctx.mock = M()
+    await ctx.c.unroute('**/pcc-api.openfun.app/**'); await ctx.c.route('**/pcc-api.openfun.app/**', ctx.mock.handle)
+    p = await ctx.start(base_seed(tenders=[tracked(j) for j in 'HNXE']))
+    await ctx.refresh()
+    errs = await p.evaluate("Object.fromEntries(S.tenders.map(t=>[t.job_number, t.error||'']))")
+    check('故障' in errs['H'] and '故障' in errs['E'], f'502／空白回應應顯示「資料來源暫時故障」：{errs}')
+    for j in 'HNXE':
+        await p.evaluate(f"openTender('1.1','{j}')"); await p.wait_for_timeout(300)
+    ctx.no_errors()
+
+
+@test
+async def damaged_local_data_is_kept(ctx):
+    p = ctx.p
+    await p.goto(ctx.base + '/README.md')  # 同網域、但不執行網站程式，避免開頁時把測試資料蓋掉
+    await p.evaluate("localStorage.setItem('pcc_standalone_v1','{\"tenders\":[{\"unit_id\":\"1\",\"job_number\":\"A\"}],\"vendors\":[')")
+    await p.goto(ctx.base + '/index.html'); await p.wait_for_timeout(500)
+    keys = await p.evaluate("Object.keys(localStorage).filter(k=>k.includes('_damaged_'))")
+    check(keys, '損壞的本機資料應另外保存，不可直接被覆蓋')
+    await p.evaluate("localStorage.setItem('pcc_standalone_v1', JSON.stringify({tenders:null,vendors:{},events:'x',company:null,profiles:null}))")
+    await p.reload(); await p.wait_for_timeout(500)
+    for tab in ['events', 'tenders', 'vendors', 'backup']:
+        await p.click(f'nav [data-tab={tab}]')
+    ctx.no_errors()
+
+
+@test
+async def import_rejects_bad_items(ctx):
+    p = await ctx.start(base_seed(tenders=[tracked('A')]))
+    for v in ['abc', '{"vendors":[],"tenders":"x"}', '{"vendors":[null,{"name":"甲"}],"tenders":[null,1,"s",{"title":"沒有案號"},{"unit_id":"1","job_number":"B"}]}']:
+        await p.evaluate("v=>{document.querySelector('#io').value=v}", v)
+        await p.evaluate("readIO().then(d=>{ if(d) applyData(d,false); render(); })"); await p.wait_for_timeout(200)
+    for tab in ['events', 'tenders', 'vendors']:
+        await p.click(f'nav [data-tab={tab}]')
+    check(await p.evaluate("S.tenders.map(t=>t.job_number).join()") == 'A,B', '匯入後應只多出有效的 B')
+    ctx.no_errors()
+
+
+@test
+async def two_tabs_do_not_overwrite(ctx):
+    p = await ctx.start(base_seed(tenders=[tracked('A'), tracked('B'), tracked('C')], lastCheck=datetime.datetime.now(datetime.timezone.utc).isoformat()))
+    p2 = await ctx.c.new_page(); await p2.goto(ctx.base + '/index.html'); await p2.wait_for_timeout(300)
+    await p2.click('nav [data-tab=tenders]')
+    inp = p2.locator('#tenders input[data-note]').first; await inp.click(); await inp.type('分頁2輸入中')
+    await p.evaluate("S.tenders=S.tenders.filter(t=>t.job_number!=='C'); S.tenders.push({unit_id:'1.1',job_number:'D',title:'D'}); S.tenders.find(t=>t.job_number==='B').stage='eval'; save()")
+    await p2.click('nav [data-tab=vendors]'); await p2.wait_for_timeout(200)
+    saved = await p2.evaluate("JSON.parse(localStorage.getItem('pcc_standalone_v1')).tenders.map(t=>t.job_number+':'+(t.stage||'')+':'+(t.note||'')).join(' ')")
+    check(saved == 'A::分頁2輸入中 B:eval: D::', f'兩個分頁的修改應合併：{saved}')
+    await p2.evaluate("S.tenders[0].stage='bid'; save()"); await p.wait_for_timeout(300)
+    live = await p.evaluate("S.tenders.map(t=>t.job_number+':'+(t.stage||'')).join(' ')")
+    check(live == 'A:bid B:eval D:', f'另一個分頁的修改應自動同步到畫面：{live}')
+    ctx.no_errors()
+
+
+@test
+async def narrow_phone_no_horizontal_scroll(ctx):
+    ctx.mock.tenders = {'A': award_recs('A', [(OT[0], OT[1] + '台中分公司' * 3, True), (ME[0], ME[1], False)], title='很長的標案名稱' * 12)}
+    ctx.mock.unit_awards = [brief_award('P%d' % i, '管線工程' + '很長' * 30, 1000, 900, [('9', '超長廠商名稱股份有限公司' * 3, True)]) for i in range(6)]
+    await ctx.p.set_viewport_size({'width': 320, 'height': 700})
+    p = await ctx.start(base_seed(tenders=[dict(tracked('A'), title='很長的標案名稱' * 12, note='備註' * 40), dict(tracked('B', 'bid', '2026-12-10T00:00:00Z'), title='X' * 120)], vendors=[{'id': '1', 'name': '很長的廠商名稱' * 8}]))
+    await ctx.refresh()
+    bad = []
+    for tab in ['events', 'tenders', 'vendors', 'search', 'backup']:
+        await p.click(f'nav [data-tab={tab}]'); await p.wait_for_timeout(100)
+        ov = await p.evaluate('document.documentElement.scrollWidth-innerWidth')
+        if ov > 1:
+            bad.append(f'{tab} {ov}px')
+    await p.evaluate("openTender('1.1','A')"); await p.wait_for_selector('#pr-run'); await p.click('#pr-run'); await p.wait_for_selector('#pr-body .kpi', timeout=20000)
+    ov = await p.evaluate("Math.max(document.documentElement.scrollWidth-innerWidth, (s=>s.scrollWidth-s.clientWidth)(document.getElementById('sh-body')))")
+    if ov > 1:
+        bad.append(f'詳細資料 {ov}px')
+    check(not bad, '320px 寬手機出現橫向捲動：' + '、'.join(bad))
     ctx.no_errors()
 
 
