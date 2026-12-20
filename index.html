@@ -19,7 +19,7 @@
     document.documentElement.dataset.accent = acc;
     var dark = pref === 'dark' || (pref === 'auto' && window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
     document.documentElement.dataset.theme = dark ? 'dark' : 'light';
-    var m = document.getElementById('meta-theme'); if (m) m.content = ({ orange: dark ? '#131416' : '#232528', contrast: '#000000' })[acc] || (dark ? '#0f172a' : '#1e293b');
+    var m = document.getElementById('meta-theme'); if (m) m.content = ({ orange: dark ? '#131416' : '#232528', contrast: '#000000', navy: dark ? '#0d1320' : '#13254f', warm: dark ? '#1d1915' : '#4a3624', graphite: dark ? '#111214' : '#16171a', forest: dark ? '#0f1412' : '#16382a', wine: dark ? '#151113' : '#4a1426' })[acc] || (dark ? '#0f172a' : '#1e293b');
   } catch(e){}
 })();
 </script>
@@ -66,7 +66,7 @@ html[data-accent="orange"][data-theme="dark"]{
   --bg:#131416; --bg-top:#0e0f11; --card:#212327; --ink:#f7f8f9; --muted:#a3a8b0; --line:#383b41;
   --primary:#fb923c; --primary-soft:rgba(251,146,60,.16); --on-primary:#1c0a00; --brand:#fafaf9;
   --accent:#facc15; --accent-soft:rgba(250,204,21,.14); --hot-bg:#facc15; --hot-ink:#1c1917;
-  --nav-bg:rgba(19,20,22,.94); --sheet-top:rgba(33,35,39,.96); --input-bg:#131416; --seg-on:#2c2f34;
+  --nav-bg:rgba(19,20,22,.94); --sheet-top:rgba(33,35,39,.96); --input-bg:#131416; --seg-on:#3c3f46;
   --nav-on-bg:#fb923c; --nav-on-ink:#1c0a00;
   --hl-bg:rgba(250,204,21,.13); --hl-line:rgba(250,204,21,.4); --hl-ink:#fde047; --urgent-bg:rgba(250,204,21,.22);
   --toast-bg:#383b41; --toast-ink:#f7f8f9; --slate-soft:#2c2f34; --slate-ink:#d5d8dd;
@@ -96,6 +96,17 @@ html[data-accent="contrast"][data-theme="dark"]{
   --amber:#ffd166; --amber-soft:rgba(255,209,102,.16); --rose:#ff9db4; --rose-soft:rgba(255,157,180,.18);
   --shadow:none;
 }
+/* ---------- 主題色：公文藍、牛皮紙、石墨灰、松柏綠、胭脂紅 ---------- */
+html[data-accent="navy"]{--bg:#eceff3;--bg-top:#e6eaf0;--card:#fff;--ink:#141a24;--muted:#525c6b;--line:#d8dde5;--primary:#1e3a8a;--primary-soft:#e3e9f7;--on-primary:#fff;--brand:#13254f;--accent:#b45309;--accent-soft:#fef3c7;--hot-bg:#b91c1c;--hot-ink:#fff;--nav-bg:rgba(255,255,255,.94);--sheet-top:rgba(255,255,255,.96);--input-bg:#fff;--seg-on:#fff;--nav-on-bg:#13254f;--nav-on-ink:#fff;--hl-bg:#fff7e0;--hl-line:#f6c453;--hl-ink:#8a4b08;--urgent-bg:#fde9a8;--toast-bg:#13254f;--toast-ink:#fff;--slate-soft:#e3e7ed;--slate-ink:#374151}
+html[data-accent="navy"][data-theme="dark"]{--bg:#0d1320;--bg-top:#0a0f1a;--card:#18202f;--ink:#f3f6fa;--muted:#9fabbf;--line:#2c3649;--primary:#7ea2f2;--primary-soft:rgba(126,162,242,.16);--on-primary:#0a1530;--brand:#e5ecf8;--accent:#fbbf24;--accent-soft:rgba(251,191,36,.14);--hot-bg:#f87171;--hot-ink:#1f0505;--nav-bg:rgba(13,19,32,.94);--sheet-top:rgba(24,32,47,.96);--input-bg:#0d1320;--seg-on:#34415c;--nav-on-bg:#7ea2f2;--nav-on-ink:#0a1530;--hl-bg:rgba(251,191,36,.13);--hl-line:rgba(251,191,36,.4);--hl-ink:#fcd34d;--urgent-bg:rgba(251,191,36,.22);--toast-bg:#2c3649;--toast-ink:#f3f6fa;--slate-soft:#232d40;--slate-ink:#cfd8e6}
+html[data-accent="warm"]{--bg:#f3ecdf;--bg-top:#efe6d6;--card:#fbf7ef;--ink:#3b2f22;--muted:#6b5b48;--line:#e2d6c2;--primary:#8a5a2b;--primary-soft:#f1e4d0;--on-primary:#fff;--brand:#4a3624;--accent:#a4501c;--accent-soft:#f6e2cf;--hot-bg:#a4501c;--hot-ink:#fff;--nav-bg:rgba(251,247,239,.95);--sheet-top:rgba(251,247,239,.97);--input-bg:#fffdf8;--seg-on:#fffdf8;--nav-on-bg:#4a3624;--nav-on-ink:#fbf7ef;--hl-bg:#f8ead3;--hl-line:#dfb77c;--hl-ink:#7a4410;--urgent-bg:#f3d9b0;--toast-bg:#4a3624;--toast-ink:#fbf7ef;--slate-soft:#ece2d2;--slate-ink:#4a3c2c;--shadow:0 1px 2px rgba(74,54,36,.05),0 4px 14px rgba(74,54,36,.06)}
+html[data-accent="warm"][data-theme="dark"]{--bg:#1d1915;--bg-top:#191511;--card:#28231d;--ink:#efe6d6;--muted:#b3a68f;--line:#3d352b;--primary:#d9a66b;--primary-soft:rgba(217,166,107,.15);--on-primary:#2a1a08;--brand:#efe6d6;--accent:#e8a26a;--accent-soft:rgba(232,162,106,.15);--hot-bg:#e8a26a;--hot-ink:#2a1405;--nav-bg:rgba(29,25,21,.95);--sheet-top:rgba(40,35,29,.97);--input-bg:#1d1915;--seg-on:#4a3f33;--nav-on-bg:#d9a66b;--nav-on-ink:#2a1a08;--hl-bg:rgba(232,162,106,.13);--hl-line:rgba(232,162,106,.4);--hl-ink:#f0bf8e;--urgent-bg:rgba(232,162,106,.22);--toast-bg:#3d352b;--toast-ink:#efe6d6;--slate-soft:#332c24;--slate-ink:#ddd0bb}
+html[data-accent="graphite"]{--bg:#eeeff1;--bg-top:#e9eaec;--card:#fff;--ink:#16171a;--muted:#5a5e66;--line:#dcdee2;--primary:#2b2e33;--primary-soft:#e6e7ea;--on-primary:#fff;--brand:#16171a;--accent:#b45309;--accent-soft:#fef3c7;--hot-bg:#dc2626;--hot-ink:#fff;--nav-bg:rgba(255,255,255,.94);--sheet-top:rgba(255,255,255,.96);--input-bg:#fff;--seg-on:#fff;--nav-on-bg:#16171a;--nav-on-ink:#fff;--hl-bg:#fff7e0;--hl-line:#f6c453;--hl-ink:#8a4b08;--urgent-bg:#fde9a8;--toast-bg:#16171a;--toast-ink:#fff;--slate-soft:#e6e7ea;--slate-ink:#3a3d43}
+html[data-accent="graphite"][data-theme="dark"]{--bg:#111214;--bg-top:#0d0e10;--card:#1d1f22;--ink:#f4f5f6;--muted:#a2a6ad;--line:#33363b;--primary:#e8e9eb;--primary-soft:rgba(232,233,235,.12);--on-primary:#111214;--brand:#f4f5f6;--accent:#fbbf24;--accent-soft:rgba(251,191,36,.14);--hot-bg:#f87171;--hot-ink:#1f0505;--nav-bg:rgba(17,18,20,.94);--sheet-top:rgba(29,31,34,.96);--input-bg:#111214;--seg-on:#3c3f46;--nav-on-bg:#e8e9eb;--nav-on-ink:#111214;--hl-bg:rgba(251,191,36,.13);--hl-line:rgba(251,191,36,.4);--hl-ink:#fcd34d;--urgent-bg:rgba(251,191,36,.22);--toast-bg:#33363b;--toast-ink:#f4f5f6;--slate-soft:#2a2d31;--slate-ink:#d4d6da}
+html[data-accent="forest"]{--bg:#eceff0;--bg-top:#e6eaeb;--card:#fff;--ink:#141a17;--muted:#525b56;--line:#d8dedb;--primary:#1f5e3a;--primary-soft:#e0efe6;--on-primary:#fff;--brand:#16382a;--accent:#b45309;--accent-soft:#fef3c7;--hot-bg:#c2410c;--hot-ink:#fff;--nav-bg:rgba(255,255,255,.94);--sheet-top:rgba(255,255,255,.96);--input-bg:#fff;--seg-on:#fff;--nav-on-bg:#16382a;--nav-on-ink:#fff;--hl-bg:#fff7e0;--hl-line:#f6c453;--hl-ink:#8a4b08;--urgent-bg:#fde9a8;--toast-bg:#16382a;--toast-ink:#fff;--slate-soft:#e3e8e5;--slate-ink:#36403b}
+html[data-accent="forest"][data-theme="dark"]{--bg:#0f1412;--bg-top:#0b100e;--card:#1a221e;--ink:#f1f5f3;--muted:#a0ada6;--line:#2d3833;--primary:#6fcf97;--primary-soft:rgba(111,207,151,.15);--on-primary:#062012;--brand:#e6f0ea;--accent:#fbbf24;--accent-soft:rgba(251,191,36,.14);--hot-bg:#fb923c;--hot-ink:#1c0a00;--nav-bg:rgba(15,20,18,.94);--sheet-top:rgba(26,34,30,.96);--input-bg:#0f1412;--seg-on:#36463e;--nav-on-bg:#6fcf97;--nav-on-ink:#062012;--hl-bg:rgba(251,191,36,.13);--hl-line:rgba(251,191,36,.4);--hl-ink:#fcd34d;--urgent-bg:rgba(251,191,36,.22);--toast-bg:#2d3833;--toast-ink:#f1f5f3;--slate-soft:#25302b;--slate-ink:#cfdad4}
+html[data-accent="wine"]{--bg:#efeced;--bg-top:#eae6e7;--card:#fff;--ink:#1d1618;--muted:#5e5457;--line:#e0d9db;--primary:#7a1f3d;--primary-soft:#f5e3e9;--on-primary:#fff;--brand:#4a1426;--accent:#b45309;--accent-soft:#fef3c7;--hot-bg:#b45309;--hot-ink:#fff;--no:#c2410c;--no-soft:#fdeadf;--nav-bg:rgba(255,255,255,.94);--sheet-top:rgba(255,255,255,.96);--input-bg:#fff;--seg-on:#fff;--nav-on-bg:#4a1426;--nav-on-ink:#fff;--hl-bg:#fff7e0;--hl-line:#f6c453;--hl-ink:#8a4b08;--urgent-bg:#fde9a8;--toast-bg:#4a1426;--toast-ink:#fff;--slate-soft:#e8e3e5;--slate-ink:#41393c}
+html[data-accent="wine"][data-theme="dark"]{--bg:#151113;--bg-top:#110d0f;--card:#221b1e;--ink:#f6f1f3;--muted:#b0a3a8;--line:#3a2f33;--primary:#d98ca2;--primary-soft:rgba(228,138,168,.15);--on-primary:#2a0812;--brand:#f6e8ee;--accent:#fbbf24;--accent-soft:rgba(251,191,36,.14);--hot-bg:#fbbf24;--hot-ink:#1f1400;--no:#fb923c;--no-soft:rgba(251,146,60,.16);--nav-bg:rgba(21,17,19,.94);--sheet-top:rgba(34,27,30,.96);--input-bg:#151113;--seg-on:#46383e;--nav-on-bg:#d98ca2;--nav-on-ink:#2a0812;--hl-bg:rgba(251,191,36,.13);--hl-line:rgba(251,191,36,.4);--hl-ink:#fcd34d;--urgent-bg:rgba(251,191,36,.22);--toast-bg:#3a2f33;--toast-ink:#f6f1f3;--slate-soft:#2e2529;--slate-ink:#ddd0d5}
 html[data-accent="orange"] h1::after{background:var(--primary)}
 html[data-accent="contrast"] .card{border-width:1.5px}
 html[data-accent="contrast"] body{background:var(--bg)}
@@ -342,6 +353,12 @@ table.mini td:not(:first-child),table.mini th:not(:first-child){text-align:right
 .stage-sel.st-drop{border-left-color:var(--no)!important;color:var(--muted)}
 .toolbar{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:10px 12px;margin:0 0 10px;display:flex;gap:8px;align-items:center;flex-wrap:wrap;box-shadow:var(--shadow)}
 .toolbar select{width:auto;padding:5px 9px;font-size:13.5px}
+.acc-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-top:8px}
+.acc-grid button{display:flex;align-items:center;justify-content:center;gap:6px;border:1px solid var(--line);background:var(--card);color:var(--ink);font:inherit;font-size:13.5px;padding:8px 4px;border-radius:10px;cursor:pointer;white-space:nowrap;min-height:40px}
+.acc-grid button i{width:13px;height:13px;border-radius:50%;background:var(--sw);flex:none;box-shadow:0 0 0 1px rgba(127,127,127,.35)}
+.acc-grid button.on{border:2px solid var(--primary);font-weight:700;padding:7px 3px}
+@media (max-width:360px){ .acc-grid button{font-size:12.5px;gap:4px} }
+@media (max-width:480px){ #pref-card>.row{flex-direction:column;align-items:stretch;gap:6px} #pref-card>.row .seg{width:100%!important} }
 .t-bar #t-stage-chips{flex:1 1 auto;min-width:0}
 .t-act{display:flex;gap:8px;align-items:center;margin-left:auto}
 button.ib{display:inline-flex;align-items:center;gap:5px}
@@ -492,9 +509,16 @@ button.ib svg{width:15px;height:15px;flex:none;fill:none;stroke:currentColor;str
       </div>
       <div class="row" style="margin-top:10px;justify-content:space-between">
         <span class="m">主題色</span>
-        <div class="seg" id="accent-seg" style="width:auto;flex:none">
-          <button data-ac="teal">青綠</button><button data-ac="orange">工程橘</button><button data-ac="contrast">高對比</button>
-        </div>
+      </div>
+      <div class="acc-grid" id="accent-seg" role="group" aria-label="主題色">
+        <button data-ac="teal"><i style="--sw:#0f766e"></i>湖水綠</button>
+        <button data-ac="orange"><i style="--sw:#c2410c"></i>工地橘</button>
+        <button data-ac="navy"><i style="--sw:#1e3a8a"></i>公文藍</button>
+        <button data-ac="forest"><i style="--sw:#1f5e3a"></i>松柏綠</button>
+        <button data-ac="wine"><i style="--sw:#7a1f3d"></i>胭脂紅</button>
+        <button data-ac="warm"><i style="--sw:#8a5a2b"></i>牛皮紙</button>
+        <button data-ac="graphite"><i style="--sw:#2b2e33"></i>石墨灰</button>
+        <button data-ac="contrast"><i style="--sw:linear-gradient(90deg,#000 50%,#fff 50%)"></i>高對比</button>
       </div>
       <div class="row" style="margin-top:10px;justify-content:space-between">
         <span class="m">日期格式</span>
@@ -547,7 +571,7 @@ button.ib svg{width:15px;height:15px;flex:none;fill:none;stroke:currentColor;str
 const API = 'https://pcc-api.openfun.app';
 const VIEWER = 'https://openfunltd.github.io/pcc-viewer';
 const KEY = 'pcc_standalone_v1';
-const APP_VER = '20261220110816';
+const APP_VER = '20261220121052';
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const num = n => (n == null || n === '') ? '' : Number(n).toLocaleString('en-US');
@@ -3284,7 +3308,7 @@ function applyTheme(pref){
   const acc = S.accent || 'teal';
   document.documentElement.dataset.theme = dark ? 'dark' : 'light';
   document.documentElement.dataset.accent = acc;
-  const meta = $('#meta-theme'); if (meta) meta.content = ({ orange: dark ? '#131416' : '#232528', contrast: '#000000' })[acc] || (dark ? '#0f172a' : '#1e293b');
+  const meta = $('#meta-theme'); if (meta) meta.content = ({ orange: dark ? '#131416' : '#232528', contrast: '#000000', navy: dark ? '#0d1320' : '#13254f', warm: dark ? '#1d1915' : '#4a3624', graphite: dark ? '#111214' : '#16171a', forest: dark ? '#0f1412' : '#16382a', wine: dark ? '#151113' : '#4a1426' })[acc] || (dark ? '#0f172a' : '#1e293b');
   document.querySelectorAll('#theme-seg button').forEach(b => b.classList.toggle('on', b.dataset.th === mode));
   document.querySelectorAll('#accent-seg button').forEach(b => b.classList.toggle('on', b.dataset.ac === acc));
 }
