@@ -15,10 +15,11 @@
 (function(){
   try {
     var raw = localStorage.getItem('pcc_standalone_v1');
-    var pref = (raw && JSON.parse(raw).theme) || 'auto';
+    var st = raw ? JSON.parse(raw) : {}, pref = st.theme || 'auto', acc = st.accent || 'teal';
+    document.documentElement.dataset.accent = acc;
     var dark = pref === 'dark' || (pref === 'auto' && window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
     document.documentElement.dataset.theme = dark ? 'dark' : 'light';
-    var m = document.getElementById('meta-theme'); if (m) m.content = dark ? '#0f172a' : '#1e293b';
+    var m = document.getElementById('meta-theme'); if (m) m.content = ({ orange: dark ? '#1c1917' : '#292524', contrast: '#000000' })[acc] || (dark ? '#0f172a' : '#1e293b');
   } catch(e){}
 })();
 </script>
@@ -51,6 +52,53 @@ html[data-theme="dark"]{
   --shadow:0 1px 2px rgba(0,0,0,.25),0 6px 18px rgba(0,0,0,.28);
   color-scheme:dark;
 }
+/* ---------- 主題色：工程橘（橘＋深灰，提醒改用安全黃黑） ---------- */
+html[data-accent="orange"]{
+  --bg:#f5f5f4; --bg-top:#efedeb; --card:#ffffff; --ink:#1c1917; --muted:#57534e; --line:#e2dfdc;
+  --primary:#c2410c; --primary-soft:#ffedd5; --on-primary:#ffffff; --brand:#292524;
+  --accent:#a16207; --accent-soft:#fef9c3; --hot-bg:#1c1917; --hot-ink:#facc15;
+  --nav-bg:rgba(255,255,255,.94); --sheet-top:rgba(255,255,255,.96); --input-bg:#ffffff; --seg-on:#ffffff;
+  --nav-on-bg:#292524; --nav-on-ink:#fdba74;
+  --hl-bg:#fef9c3; --hl-line:#facc15; --hl-ink:#854d0e; --urgent-bg:#fef08a;
+  --toast-bg:#292524; --toast-ink:#ffffff; --slate-soft:#f0eeec; --slate-ink:#44403c;
+}
+html[data-accent="orange"][data-theme="dark"]{
+  --bg:#1c1917; --bg-top:#161311; --card:#292524; --ink:#fafaf9; --muted:#a8a29e; --line:#44403c;
+  --primary:#fb923c; --primary-soft:rgba(251,146,60,.16); --on-primary:#1c0a00; --brand:#fafaf9;
+  --accent:#facc15; --accent-soft:rgba(250,204,21,.14); --hot-bg:#facc15; --hot-ink:#1c1917;
+  --nav-bg:rgba(28,25,23,.94); --sheet-top:rgba(41,37,36,.96); --input-bg:#1c1917; --seg-on:#292524;
+  --nav-on-bg:#fb923c; --nav-on-ink:#1c0a00;
+  --hl-bg:rgba(250,204,21,.13); --hl-line:rgba(250,204,21,.4); --hl-ink:#fde047; --urgent-bg:rgba(250,204,21,.22);
+  --toast-bg:#44403c; --toast-ink:#fafaf9; --slate-soft:#3a3532; --slate-ink:#d6d3d1;
+}
+/* ---------- 主題色：高對比（戶外陽光下也看得清楚） ---------- */
+html[data-accent="contrast"]{
+  --bg:#ffffff; --bg-top:#ffffff; --card:#ffffff; --ink:#000000; --muted:#262626; --line:#737373;
+  --primary:#00524b; --primary-soft:#d5efeb; --on-primary:#ffffff; --brand:#000000;
+  --accent:#8a3200; --accent-soft:#ffe8d1; --hot-bg:#8a3200; --hot-ink:#ffffff; --ok:#006322; --ok-soft:#dcf5e4; --no:#a3001b; --no-soft:#fde2e6;
+  --nav-bg:#ffffff; --sheet-top:#ffffff; --input-bg:#ffffff; --seg-on:#ffffff;
+  --nav-on-bg:#000000; --nav-on-ink:#ffffff;
+  --hl-bg:#ffefd9; --hl-line:#8a3200; --hl-ink:#7a2c00; --urgent-bg:#ffd9ad;
+  --toast-bg:#000000; --toast-ink:#ffffff; --slate-soft:#e5e5e5; --slate-ink:#0a0a0a;
+  --blue:#0038b8; --blue-soft:#dde7ff; --violet:#5b21b6; --violet-soft:#ede5ff;
+  --amber:#6b3400; --amber-soft:#fde9c2; --rose:#9f0030; --rose-soft:#ffe0e8;
+  --shadow:none;
+}
+html[data-accent="contrast"][data-theme="dark"]{
+  --bg:#000000; --bg-top:#000000; --card:#0a0a0a; --ink:#ffffff; --muted:#d9d9d9; --line:#8c8c8c;
+  --primary:#4ff0d8; --primary-soft:rgba(79,240,216,.18); --on-primary:#000000; --brand:#ffffff;
+  --accent:#ffb74d; --accent-soft:rgba(255,183,77,.18); --hot-bg:#ffb74d; --hot-ink:#000000; --ok:#6ef09a; --ok-soft:rgba(110,240,154,.16); --no:#ff8080; --no-soft:rgba(255,128,128,.18);
+  --nav-bg:#000000; --sheet-top:#0a0a0a; --input-bg:#000000; --seg-on:#262626;
+  --nav-on-bg:#ffffff; --nav-on-ink:#000000;
+  --hl-bg:rgba(255,183,77,.16); --hl-line:#ffb74d; --hl-ink:#ffc978; --urgent-bg:rgba(255,183,77,.28);
+  --toast-bg:#ffffff; --toast-ink:#000000; --slate-soft:#262626; --slate-ink:#f5f5f5;
+  --blue:#9cc2ff; --blue-soft:rgba(156,194,255,.18); --violet:#c4b0ff; --violet-soft:rgba(196,176,255,.18);
+  --amber:#ffd166; --amber-soft:rgba(255,209,102,.16); --rose:#ff9db4; --rose-soft:rgba(255,157,180,.18);
+  --shadow:none;
+}
+html[data-accent="contrast"] .card{border-width:1.5px}
+html[data-accent="contrast"] body{background:var(--bg)}
+html[data-accent="contrast"] :focus-visible{outline:3px solid var(--primary);outline-offset:2px}
 *{box-sizing:border-box}
 body{margin:0;background:linear-gradient(180deg,var(--bg-top) 0,var(--bg) 260px) no-repeat,var(--bg);color:var(--ink);font:16px/1.55 -apple-system,"PingFang TC","Noto Sans TC","Microsoft JhengHei",sans-serif;-webkit-text-size-adjust:100%;
   padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
@@ -427,6 +475,12 @@ table.mini td:not(:first-child),table.mini th:not(:first-child){text-align:right
         </div>
       </div>
       <div class="row" style="margin-top:10px;justify-content:space-between">
+        <span class="m">主題色</span>
+        <div class="seg" id="accent-seg" style="width:auto;flex:none">
+          <button data-ac="teal">青綠</button><button data-ac="orange">工程橘</button><button data-ac="contrast">高對比</button>
+        </div>
+      </div>
+      <div class="row" style="margin-top:10px;justify-content:space-between">
         <span class="m">日期格式</span>
         <div class="seg" id="datefmt-seg" style="width:auto;flex:none">
           <button data-df="ad">西元 2026-12-09</button><button data-df="roc">民國 115/12/09</button>
@@ -477,7 +531,7 @@ table.mini td:not(:first-child),table.mini th:not(:first-child){text-align:right
 const API = 'https://pcc-api.openfun.app';
 const VIEWER = 'https://openfunltd.github.io/pcc-viewer';
 const KEY = 'pcc_standalone_v1';
-const APP_VER = '20261220101953';
+const APP_VER = '20261220102920';
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const num = n => (n == null || n === '') ? '' : Number(n).toLocaleString('en-US');
@@ -679,7 +733,7 @@ async function vCacheSet(key, data){
 
 // ---------- 儲存 ----------
 let memStore = null;
-function blank(){ return { vendors: [], tenders: [], events: [], lastCheck: null, unread: 0, token: '', company: { id: '', name: '' }, companies: [], profiles: {}, profile: null, recs: null, recHidden: [], kwExtra: [], kwOff: [], recDays: 14, theme: 'auto', dateFmt: 'ad', customPresets: [], hideDefaultPresets: false, tenderStageFilter: '', tenderSort: 'added' }; }
+function blank(){ return { vendors: [], tenders: [], events: [], lastCheck: null, unread: 0, token: '', company: { id: '', name: '' }, companies: [], profiles: {}, profile: null, recs: null, recHidden: [], kwExtra: [], kwOff: [], recDays: 14, theme: 'auto', accent: 'teal', dateFmt: 'ad', customPresets: [], hideDefaultPresets: false, tenderStageFilter: '', tenderSort: 'added' }; }
 // 讀進來的資料先整理：欄位型別不對就換回預設值，避免整個頁面打不開
 function sanitize(o){
   const b = blank();
@@ -3210,9 +3264,12 @@ function applyTheme(pref){
   if (pref) S.theme = pref;
   const mode = S.theme || 'auto';
   const dark = mode === 'dark' || (mode === 'auto' && darkMQ?.matches);
+  const acc = S.accent || 'teal';
   document.documentElement.dataset.theme = dark ? 'dark' : 'light';
-  const meta = $('#meta-theme'); if (meta) meta.content = dark ? '#0f172a' : '#1e293b';
+  document.documentElement.dataset.accent = acc;
+  const meta = $('#meta-theme'); if (meta) meta.content = ({ orange: dark ? '#1c1917' : '#292524', contrast: '#000000' })[acc] || (dark ? '#0f172a' : '#1e293b');
   document.querySelectorAll('#theme-seg button').forEach(b => b.classList.toggle('on', b.dataset.th === mode));
+  document.querySelectorAll('#accent-seg button').forEach(b => b.classList.toggle('on', b.dataset.ac === acc));
 }
 function applyDateFmt(fmt){
   if (fmt) S.dateFmt = fmt;
@@ -3220,6 +3277,7 @@ function applyDateFmt(fmt){
   document.querySelectorAll('#datefmt-seg button').forEach(b => b.classList.toggle('on', b.dataset.df === cur));
 }
 document.querySelectorAll('#theme-seg button').forEach(b => b.onclick = () => { applyTheme(b.dataset.th); saveLocal(); });
+document.querySelectorAll('#accent-seg button').forEach(b => b.onclick = () => { S.accent = b.dataset.ac; applyTheme(); saveLocal(); });
 document.querySelectorAll('#datefmt-seg button').forEach(b => b.onclick = () => {
   applyDateFmt(b.dataset.df); saveLocal(); render(); renderRecs(); if (SEARCH_STATE.meta) renderSearchResults();
   toast(b.dataset.df === 'roc' ? '日期改為民國年顯示' : '日期改為西元年顯示');

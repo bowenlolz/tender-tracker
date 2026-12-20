@@ -430,6 +430,20 @@ async def narrow_phone_no_horizontal_scroll(ctx):
     ctx.no_errors()
 
 
+@test
+async def accent_theme_switch(ctx):
+    p = await ctx.start(base_seed())
+    await p.click('nav [data-tab=backup]')
+    if await p.evaluate("document.getElementById('pref-card').classList.contains('shut')"):
+        await p.click('#pref-card > .t')
+    for ac in ['orange', 'contrast', 'teal']:
+        await p.click(f'#accent-seg [data-ac={ac}]')
+        check(await p.evaluate('document.documentElement.dataset.accent') == ac, f'主題色沒有切換成 {ac}')
+    await p.click('#accent-seg [data-ac=orange]'); await p.reload(); await p.wait_for_timeout(300)
+    check(await p.evaluate('document.documentElement.dataset.accent') == 'orange', '重新整理後主題色應保留')
+    ctx.no_errors()
+
+
 # ---------- 執行 ----------
 async def main():
     only = sys.argv[1:]
