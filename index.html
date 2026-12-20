@@ -342,6 +342,20 @@ table.mini td:not(:first-child),table.mini th:not(:first-child){text-align:right
 .stage-sel.st-drop{border-left-color:var(--no)!important;color:var(--muted)}
 .toolbar{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:10px 12px;margin:0 0 10px;display:flex;gap:8px;align-items:center;flex-wrap:wrap;box-shadow:var(--shadow)}
 .toolbar select{width:auto;padding:5px 9px;font-size:13.5px}
+.t-bar #t-stage-chips{flex:1 1 auto;min-width:0}
+.t-act{display:flex;gap:8px;align-items:center;margin-left:auto}
+button.ib{display:inline-flex;align-items:center;gap:5px}
+button.ib svg{width:15px;height:15px;flex:none;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+@media (max-width:600px){
+  .t-bar{flex-direction:column;align-items:stretch;gap:10px;min-width:0}
+  .t-bar>*{width:100%;min-width:0;max-width:100%}
+  .t-bar #t-stage-chips{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;margin:0 -2px;padding:0 2px}
+  .t-bar #t-stage-chips::-webkit-scrollbar{display:none}
+  .t-bar #t-stage-chips button{flex:none}
+  .t-act{margin-left:0}
+  .t-act select{flex:1 1 0;width:0;min-width:0}
+}
+@media (max-width:360px){ .t-act .lbl{display:none} .t-act button.ib{padding:5px 9px} }
 .vchart{width:100%;display:block;margin:6px 0 8px}
 .vchart .bar-hit{cursor:pointer}
 .vchart .bar-hit:hover rect{opacity:.82}
@@ -533,7 +547,7 @@ table.mini td:not(:first-child),table.mini th:not(:first-child){text-align:right
 const API = 'https://pcc-api.openfun.app';
 const VIEWER = 'https://openfunltd.github.io/pcc-viewer';
 const KEY = 'pcc_standalone_v1';
-const APP_VER = '20261220104929';
+const APP_VER = '20261220105942';
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const num = n => (n == null || n === '') ? '' : Number(n).toLocaleString('en-US');
@@ -1352,16 +1366,17 @@ function render(){
       { key: '', label: `全部 ${counts.all}` },
       ...STAGES.map(st => ({ key: st.id || 'watch', label: `${st.label}${counts[st.id] ? ' ' + counts[st.id] : ''}`, n: counts[st.id] || 0 })).filter(x => x.n > 0 || tf === x.key)
     ];
-    const bar = `<div class="toolbar">
+    const bar = `<div class="toolbar t-bar">
       <div class="chips" id="t-stage-chips" style="margin:0">${chips.map(c => `<button data-tf="${c.key}" class="${tf === c.key ? 'cur' : ''}">${c.label}</button>`).join('')}</div>
-      <span class="sp"></span>
+      <div class="t-act">
       <select id="t-sort" aria-label="排序追蹤標案">
         <option value="added" ${ts === 'added' ? 'selected' : ''}>加入順序</option>
         <option value="deadline" ${ts === 'deadline' ? 'selected' : ''}>截標日 近→遠</option>
         <option value="budget" ${ts === 'budget' ? 'selected' : ''}>預算 高→低</option>
       </select>
-      <button class="b g s" id="t-ics-all" title="匯出追蹤標案的截標與開標行程">📅 行事曆</button>
-      <button class="b g s" id="t-csv">⬇ CSV</button>
+      <button class="b g s ib" id="t-ics-all" title="匯出追蹤標案的截標與開標行程"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M9 3v4M15 3v4"/></svg><span class="lbl">行事曆</span></button>
+      <button class="b g s ib" id="t-csv" title="下載追蹤標案清單（CSV）"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7 10.5l5 5 5-5M5 20h14"/></svg>CSV</button>
+      </div>
     </div>`;
     const cards = indexed.length ? '<div class="grid">' + indexed.map(({ t, i, L }) => {
       const status = L.status || (t.wait_formal ? '等待正式上網' : '尚未更新');
