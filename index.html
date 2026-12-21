@@ -576,7 +576,7 @@ button.ib svg{width:15px;height:15px;flex:none;fill:none;stroke:currentColor;str
 const API = 'https://pcc-api.openfun.app';
 const VIEWER = 'https://openfunltd.github.io/pcc-viewer';
 const KEY = 'pcc_standalone_v1';
-const APP_VER = '20261221104848';
+const APP_VER = '20261221105245';
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const num = n => (n == null || n === '') ? '' : Number(n).toLocaleString('en-US');
@@ -710,7 +710,7 @@ function downloadCsv(filename, headers, rows){
   toast(`已匯出 ${rows.length} 筆 CSV`);
 }
 // ---------- 匯出「標案進度」格式（欄位在左、每件標案一欄；Excel 或 CSV） ----------
-const INFO_V = 3; // 欄位規則改過就加 1，匯出時會重新補抓
+const INFO_V = 4; // 欄位規則改過就加 1，匯出時會重新補抓
 const INFO_FIELDS = [
   ['agency', /^(機關資料|標案內容):機關名稱$/], ['dept', /^機關資料:單位名稱$/], ['level', /採購金額級距$/], ['budget', /(採購資料|標案內容|已公告資料):預算金額$/],
   ['method', /:招標方式$/], ['award', /:決標方式$/], ['status', /:招標狀態$/], ['posted', /:公告日(期)?$/], ['view', /公開閱覽日期$/],
@@ -722,7 +722,7 @@ const cleanText = v => String(v ?? '').replace(/\r/g, '').replace(/[\t\u3000 ]+/
 // 從附加說明裡找出含關鍵字的那一段（1. 2. 3. 編號分段）
 function memoPart(memo, re, toEnd){
   const m = cleanText(memo); if (!m) return '';
-  const parts = m.split(/(?=(?:^|\s|\n)(?:\d{1,2}|[一二三四五六七八九十]{1,2})[.、．](?!\d))/);
+  const parts = m.split(/(?=※)|(?=(?:^|\s|\n)(?:\d{1,2}|[一二三四五六七八九十]{1,2})[.、．](?!\d))/);
   const i = parts.findIndex(p => re.test(p));
   if (i < 0) return '';
   return (toEnd ? parts.slice(i).join('') : parts[i]).trim();
@@ -740,7 +740,7 @@ function finishInfo(info){
   if (!info.memo) return info;
   const sp = memoPart(info.memo, /特定資格/, true);
   if (sp && sp.length > (info.special || '').length) info.special = sp;
-  if (!info.period || /詳(附加說明|契約|招標文件)/.test(info.period)){ const pd = memoPart(info.memo, /履約期限|工作天|日曆天|竣工/); if (pd) info.period = info.period ? `${info.period}：${pd}` : pd; }
+  if (!info.period || /詳(附加說明|契約|招標文件)/.test(info.period)){ const pd = memoPart(info.memo, /履約期限|工作天|日曆天|竣工/); if (pd) info.period = /^詳附加說明/.test(info.period || '') || !info.period ? pd.replace(/^※\s*/, '') : `${info.period}：${pd}`; }
   return info;
 }
 // 「136萬9000元整」「3,450,000元」→ 數字
