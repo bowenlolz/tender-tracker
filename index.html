@@ -322,6 +322,9 @@ details.more{position:relative}
 details.more>summary{list-style:none;cursor:pointer;border:1px solid var(--line);border-radius:8px;padding:2px 10px;font-weight:700;color:var(--muted);user-select:none}
 details.more>summary::-webkit-details-marker{display:none}
 details.more[open]>summary{background:var(--slate-soft)}
+details.exp>summary{display:inline-flex;align-items:center;gap:5px;margin:0;font-size:13px;font-weight:400;padding:4px 10px;border-radius:10px;color:var(--ink);background:var(--card)}
+details.exp>summary:hover{border-color:var(--primary);color:var(--primary)}
+details.exp>summary svg{width:15px;height:15px;flex:none;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 details.more .menu{position:absolute;right:0;top:calc(100% + 4px);z-index:8;background:var(--card);border:1px solid var(--line);border-radius:12px;box-shadow:0 8px 24px rgba(0,0,0,.14);padding:6px;display:flex;flex-direction:column;min-width:150px}
 details.more .menu button{border:0;background:none;text-align:left;font:inherit;font-size:14.5px;padding:8px 10px;border-radius:8px;color:var(--ink);cursor:pointer;white-space:nowrap}
 details.more .menu button:hover{background:var(--slate-soft)}
@@ -374,7 +377,7 @@ button.ib svg{width:15px;height:15px;flex:none;fill:none;stroke:currentColor;str
   .t-act{margin-left:0}
   .t-act select{flex:1 1 0;width:0;min-width:0}
 }
-@media (max-width:360px){ .t-act .lbl{display:none} .t-act button.ib{padding:5px 9px} }
+@media (max-width:360px){ .t-act .lbl{display:none} .t-act button.ib,.t-act details.exp>summary{padding:5px 9px} }
 .vchart{width:100%;display:block;margin:6px 0 8px}
 .vchart .bar-hit{cursor:pointer}
 .vchart .bar-hit:hover rect{opacity:.82}
@@ -573,7 +576,7 @@ button.ib svg{width:15px;height:15px;flex:none;fill:none;stroke:currentColor;str
 const API = 'https://pcc-api.openfun.app';
 const VIEWER = 'https://openfunltd.github.io/pcc-viewer';
 const KEY = 'pcc_standalone_v1';
-const APP_VER = '20261220122701';
+const APP_VER = '20261221091205';
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const num = n => (n == null || n === '') ? '' : Number(n).toLocaleString('en-US');
@@ -705,6 +708,96 @@ function downloadCsv(filename, headers, rows){
   const lines = [headers.map(cell).join(','), ...rows.map(r => r.map(cell).join(','))];
   downloadBlob(new Blob(['\uFEFF' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8' }), filename);
   toast(`已匯出 ${rows.length} 筆 CSV`);
+}
+// ---------- 匯出「標案進度」格式（欄位在左、每件標案一欄；Excel 或 CSV） ----------
+const INFO_FIELDS = [
+  ['agency', /^機關資料:機關名稱$/], ['dept', /^機關資料:單位名稱$/], ['level', /採購金額級距$/], ['budget', /採購資料:預算金額$|標案內容:預算金額$/],
+  ['method', /:招標方式$/], ['award', /:決標方式$/], ['status', /:招標狀態$/], ['posted', /招標資料:公告日$/], ['view', /公開閱覽日期$/],
+  ['deadline', /截止投標$/], ['open', /開標時間$/], ['place', /開標地點$/], ['deposit', /押標金額度$/], ['receive', /收受投標文件地點$/],
+  ['period', /履約期限$/], ['price', /依物價指數調整價金規定$/], ['qual', /廠商資格摘要$/],
+];
+function collectInfo(info, d){
+  for (const [k, re] of INFO_FIELDS){ const v = pick(d, re); if (v != null && String(v).trim()) info[k] = String(v).trim(); }
+  const sp = Object.entries(d).filter(([k, v]) => /特定資格/.test(k) && v && !/^(是|否)/.test(String(v).trim())).map(([, v]) => String(v).trim());
+  if (sp.length) info.special = [...new Set(sp)].join('\n');
+}
+// 「136萬9000元整」「3,450,000元」→ 數字
+function cnAmount(v){
+  if (v == null) return null; const s = String(v).replace(/,/g, '');
+  if (/[億萬]/.test(s)){ const m = s.match(/(?:(\d+)億)?(?:(\d+)萬)?(\d+)?/); if (m && (m[1] || m[2])) return (+m[1] || 0) * 1e8 + (+m[2] || 0) * 1e4 + (+m[3] || 0); }
+  return amount(s);
+}
+const PROGRESS_ROWS = [
+  ['標案案號', t => t.job_number], ['標案名稱', (t, L) => t.title || L.title || ''], ['機關名稱', (t, L, I) => I.agency || t.unit || L.unit || ''],
+  ['單位名稱', (t, L, I) => I.dept || ''], ['採購金額級距', (t, L, I) => I.level || ''], ['預算金額', (t, L, I) => L.budget || amount(I.budget) || ''],
+  ['招標方式', (t, L, I) => I.method || ''], ['決標方式', (t, L, I) => I.award || ''], ['招標狀態', (t, L, I) => I.status || L.status || ''],
+  ['公告日', (t, L, I) => I.posted || (I.view ? '閱覽 ' + I.view : '') || fmtRoc(L.posted || '')], ['截止投標', (t, L, I) => I.deadline || L.deadline || ''],
+  ['開標時間', (t, L, I) => I.open || L.open || ''], ['開標地點', (t, L, I) => I.place || ''], ['押標金', (t, L, I) => cnAmount(I.deposit) || I.deposit || ''],
+  ['收受投標文件地點', (t, L, I) => I.receive || ''], ['履約期限', (t, L, I) => I.period || ''], ['物價指數調整價金規定', (t, L, I) => I.price || ''],
+  ['資格摘要', (t, L, I) => I.qual || ''], ['特定資格', (t, L, I) => I.special || ''],
+  ['備標階段', t => stageMeta(t.stage).label], ['備註', t => t.note || ''], ['原始公告', (t, L) => L.official || tlink(t.unit_id, t.job_number)],
+];
+function progressTable(list){
+  return PROGRESS_ROWS.map(([label, f]) => [label, ...list.map(t => { const L = t.last || {}; const v = f(t, L, L.info || {}); return v == null ? '' : v; })]);
+}
+// 沒有詳細欄位的標案（舊資料）先補抓一次
+async function fillInfo(list){
+  const need = list.filter(t => !t.last?.info);
+  for (let i = 0; i < need.length; i++){
+    toast(`補抓標案詳細資料 ${i + 1}/${need.length}…`);
+    try { await checkTender(need[i], []); } catch(e){}
+  }
+  if (need.length) save();
+}
+function csvTable(rows){
+  const cell = v => { let s = String(v ?? ''); if (typeof v !== 'number' && /^[\s]*[=+@-]/.test(s)) s = "'" + s; return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
+  return '\uFEFF' + rows.map(r => r.map(cell).join(',')).join('\r\n');
+}
+// 最小的 xlsx 產生器（不用外部套件）
+const CRC_T = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++){ let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
+function crc32(b){ let c = 0xFFFFFFFF; for (let i = 0; i < b.length; i++) c = CRC_T[(c ^ b[i]) & 255] ^ (c >>> 8); return (c ^ 0xFFFFFFFF) >>> 0; }
+function zipStore(files){
+  const enc = new TextEncoder(), parts = [], central = []; let off = 0;
+  for (const [name, text] of files){
+    const nb = enc.encode(name), data = enc.encode(text), crc = crc32(data);
+    const h = new DataView(new ArrayBuffer(30)); h.setUint32(0, 0x04034b50, true); h.setUint16(4, 20, true); h.setUint16(6, 0x0800, true); h.setUint32(14, crc, true); h.setUint32(18, data.length, true); h.setUint32(22, data.length, true); h.setUint16(26, nb.length, true);
+    parts.push(new Uint8Array(h.buffer), nb, data);
+    const c = new DataView(new ArrayBuffer(46)); c.setUint32(0, 0x02014b50, true); c.setUint16(4, 20, true); c.setUint16(6, 20, true); c.setUint16(8, 0x0800, true); c.setUint32(16, crc, true); c.setUint32(20, data.length, true); c.setUint32(24, data.length, true); c.setUint16(28, nb.length, true); c.setUint32(42, off, true);
+    central.push(new Uint8Array(c.buffer), nb); off += 30 + nb.length + data.length;
+  }
+  const csize = central.reduce((s, x) => s + x.length, 0), e = new DataView(new ArrayBuffer(22));
+  e.setUint32(0, 0x06054b50, true); e.setUint16(8, files.length, true); e.setUint16(10, files.length, true); e.setUint32(12, csize, true); e.setUint32(16, off, true);
+  return new Blob([...parts, ...central, new Uint8Array(e.buffer)], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+}
+function xlsxBlob(rows, sheetName){
+  const x = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, '');
+  const col = i => { let s = ''; i++; while (i){ const m = (i - 1) % 26; s = String.fromCharCode(65 + m) + s; i = (i - m - 1) / 26; } return s; };
+  const nCols = Math.max(...rows.map(r => r.length));
+  const sheetRows = rows.map((r, ri) => `<row r="${ri + 1}">${r.map((v, ci) => {
+    const ref = col(ci) + (ri + 1), st = ci === 0 ? 1 : ri === 1 ? 4 : 2;
+    if (v === '' || v == null) return `<c r="${ref}" s="${st}"/>`;
+    if (typeof v === 'number') return `<c r="${ref}" s="3"><v>${v}</v></c>`;
+    return `<c r="${ref}" s="${st}" t="inlineStr"><is><t xml:space="preserve">${x(v)}</t></is></c>`;
+  }).join('')}</row>`).join('');
+  const sheet = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetViews><sheetView workbookViewId="0"><pane xSplit="1" topLeftCell="B1" activePane="topRight" state="frozen"/></sheetView></sheetViews><sheetFormatPr defaultRowHeight="16.5"/><cols><col min="1" max="1" width="22" customWidth="1"/>${nCols > 1 ? `<col min="2" max="${nCols}" width="42" customWidth="1"/>` : ''}</cols><sheetData>${sheetRows}</sheetData><pageMargins left="0.5" right="0.5" top="0.6" bottom="0.6" header="0.3" footer="0.3"/><pageSetup paperSize="9" orientation="landscape"/></worksheet>`;
+  const styles = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><numFmts count="1"><numFmt numFmtId="164" formatCode="#,##0"/></numFmts><fonts count="2"><font><sz val="11"/><name val="Microsoft JhengHei"/></font><font><b/><sz val="11"/><name val="Microsoft JhengHei"/></font></fonts><fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FFEEF1F5"/></patternFill></fill></fills><borders count="2"><border/><border><left style="thin"><color rgb="FFD0D5DD"/></left><right style="thin"><color rgb="FFD0D5DD"/></right><top style="thin"><color rgb="FFD0D5DD"/></top><bottom style="thin"><color rgb="FFD0D5DD"/></bottom></border></borders><cellStyleXfs count="1"><xf/></cellStyleXfs><cellXfs count="5"><xf/><xf fontId="1" fillId="2" borderId="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment vertical="top" wrapText="1"/></xf><xf borderId="1" applyBorder="1" applyAlignment="1"><alignment vertical="top" wrapText="1"/></xf><xf numFmtId="164" borderId="1" applyNumberFormat="1" applyBorder="1" applyAlignment="1"><alignment horizontal="left" vertical="top"/></xf><xf fontId="1" borderId="1" applyFont="1" applyBorder="1" applyAlignment="1"><alignment vertical="top" wrapText="1"/></xf></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>`;
+  return zipStore([
+    ['[Content_Types].xml', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/></Types>`],
+    ['_rels/.rels', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>`],
+    ['xl/workbook.xml', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="${x(sheetName)}" sheetId="1" r:id="rId1"/></sheets></workbook>`],
+    ['xl/_rels/workbook.xml.rels', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>`],
+    ['xl/styles.xml', styles],
+    ['xl/worksheets/sheet1.xml', sheet],
+  ]);
+}
+async function exportProgress(kind){
+  const list = sortedActive();
+  if (!list.length) return toast('目前沒有追蹤中的標案');
+  await fillInfo(list);
+  const rows = progressTable(list), day = new Date().toISOString().slice(0, 10);
+  if (kind === 'xlsx') downloadBlob(xlsxBlob(rows, '標案進度'), `標案進度-${day}.xlsx`);
+  else downloadBlob(new Blob([csvTable(rows)], { type: 'text/csv;charset=utf-8' }), `標案進度-${day}.csv`);
+  toast(`已匯出 ${list.length} 件標案（${kind === 'xlsx' ? 'Excel' : 'CSV'}）`);
 }
 function icsEsc(s){ return String(s || '').replace(/\\/g, '\\\\').replace(/\r?\n/g, '\\n').replace(/;/g, '\\;').replace(/,/g, '\\,'); }
 function icsUtc(d){ return d.toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, ''); }
@@ -1087,9 +1180,10 @@ async function checkTenderRaw(t, newEvents){
   recs = [...uniq.values()].sort((a, b) => (a.date + a.filename).localeCompare(b.date + b.filename));
 
   const evStart = newEvents.length;
-  const L = { timeline: [], winners: [], unit: unitName };
+  const L = { timeline: [], winners: [], unit: unitName }, info = {};
   for (const r of recs){
     const d = (r.detail && typeof r.detail === 'object') ? r.detail : {};
+    if (!AWARDED(r.brief?.type)) collectInfo(info, d);
     L.title = r.brief?.title || L.title;
     L.deadline = pick(d, /截止投標/) || L.deadline;
     L.open = pick(d, /開標時間/) || L.open;
@@ -1129,6 +1223,7 @@ async function checkTenderRaw(t, newEvents){
   L.status = t.wait_formal && !t.formal_found && (onlyView || !L.timeline.length) ? '等待正式上網' : (L.timeline.at(-1)?.type || '查無資料');
   t.title = t.title || L.title; t.unit = unitName;
   L.checkedAt = new Date().toISOString();
+  if (Object.keys(info).length) L.info = info;
   t.last = L;
 }
 
@@ -1383,11 +1478,7 @@ function render(){
     const tf = S.tenderStageFilter || '', ts = S.tenderSort || 'added';
     const counts = { all: nAct };
     S.tenders.filter(t => !t.archived).forEach(t => { const k = t.stage || ''; counts[k] = (counts[k] || 0) + 1; });
-    const indexed = S.tenders.map((t, i) => ({ t, i, L: t.last || {} }))
-      .filter(({ t }) => !t.archived).filter(({ t }) => tf === '' ? true : (t.stage || '') === (tf === 'watch' ? '' : tf));
-    const dlTime = o => { const d = rocToDate(o.L.deadline); return d && d > Date.now() ? d.getTime() : d ? d.getTime() + 1e14 : Infinity; };
-    if (ts === 'deadline') indexed.sort((a, b) => dlTime(a) - dlTime(b));
-    else if (ts === 'budget') indexed.sort((a, b) => (b.L.budget || 0) - (a.L.budget || 0));
+    const indexed = activeIndexed();
     const chips = [
       { key: '', label: `全部 ${counts.all}` },
       ...STAGES.map(st => ({ key: st.id || 'watch', label: `${st.label}${counts[st.id] ? ' ' + counts[st.id] : ''}`, n: counts[st.id] || 0 })).filter(x => x.n > 0 || tf === x.key)
@@ -1401,7 +1492,9 @@ function render(){
         <option value="budget" ${ts === 'budget' ? 'selected' : ''}>預算 高→低</option>
       </select>
       <button class="b g s ib" id="t-ics-all" title="匯出追蹤標案的截標與開標行程"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M9 3v4M15 3v4"/></svg><span class="lbl">行事曆</span></button>
-      <button class="b g s ib" id="t-csv" title="下載追蹤標案清單（CSV）"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7 10.5l5 5 5-5M5 20h14"/></svg>CSV</button>
+      <details class="more exp"><summary class="b g s ib" title="匯出追蹤標案"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7 10.5l5 5 5-5M5 20h14"/></svg>匯出</summary>
+        <div class="menu"><button data-exp="xlsx">Excel（標案進度格式）</button><button data-exp="csv">CSV（標案進度格式）</button><button id="t-csv">CSV（一列一件）</button></div>
+      </details>
       </div>
     </div>`;
     const cards = indexed.length ? '<div class="grid">' + indexed.map(({ t, i, L }) => {
@@ -1492,9 +1585,12 @@ document.addEventListener('click', e => {
     downloadIcs(`tender-calendar-${new Date().toISOString().slice(0,10)}.ics`, evs);
     return;
   }
+  const ex = e.target.closest('[data-exp]');
+  if (ex){ ex.closest('details')?.removeAttribute('open'); exportProgress(ex.dataset.exp); return; }
   if (e.target.id === 't-csv'){
+    e.target.closest('details')?.removeAttribute('open');
     const headers = ['備標階段', '狀態', '標案名稱', '機關', '案號', '公開日', '截止投標', '開標時間', '預算金額', '決標金額', '得標廠商', '備註', '連結'];
-    const rows = S.tenders.filter(t => !t.archived).map(t => { const L = t.last || {}; return [stageMeta(t.stage).label, L.status || (t.wait_formal ? '等待正式上網' : '尚未更新'), t.title || L.title || '', t.unit || L.unit || '', t.job_number, fmtRoc(L.posted || ''), fmtRoc(L.deadline || ''), fmtRoc(L.open || ''), L.budget || '', L.award || '', (L.winners || []).join('、'), t.note || '', L.official || tlink(t.unit_id, t.job_number)]; });
+    const rows = sortedActive().map(t => { const L = t.last || {}; return [stageMeta(t.stage).label, L.status || (t.wait_formal ? '等待正式上網' : '尚未更新'), t.title || L.title || '', t.unit || L.unit || '', t.job_number, fmtRoc(L.posted || ''), fmtRoc(L.deadline || ''), fmtRoc(L.open || ''), L.budget || '', L.award || '', (L.winners || []).join('、'), t.note || '', L.official || tlink(t.unit_id, t.job_number)]; });
     downloadCsv(`追蹤標案清單-${new Date().toISOString().slice(0,10)}.csv`, headers, rows);
   }
 });
@@ -2443,6 +2539,17 @@ document.addEventListener('click', e => {
   if (e.target.id === 'pr-run') runPrice(u, j, T);
   if (e.target.id === 'pr-redo'){ PR_MEM.delete('awards|' + u); vCacheDel('awards|' + u).then(() => runPrice(u, j, T)); }
 });
+// 「標案」頁目前的篩選與排序（匯出也照這個順序）
+function activeIndexed(){
+  const tf = S.tenderStageFilter || '', ts = S.tenderSort || 'added';
+  const indexed = S.tenders.map((t, i) => ({ t, i, L: t.last || {} }))
+    .filter(({ t }) => !t.archived).filter(({ t }) => tf === '' ? true : (t.stage || '') === (tf === 'watch' ? '' : tf));
+  const dlTime = o => { const d = rocToDate(o.L.deadline); return d && d > Date.now() ? d.getTime() : d ? d.getTime() + 1e14 : Infinity; };
+  if (ts === 'deadline') indexed.sort((a, b) => dlTime(a) - dlTime(b));
+  else if (ts === 'budget') indexed.sort((a, b) => (b.L.budget || 0) - (a.L.budget || 0));
+  return indexed;
+}
+function sortedActive(){ return activeIndexed().map(o => o.t); }
 function closeSheet(){
   stopScan(); $('#sheet').classList.remove('on'); document.body.style.overflow = ''; NAV = []; SHEET_TOK++;
   if (/^#[tv]=1&/.test(location.hash)) history.replaceState(null, '', location.pathname + location.search);

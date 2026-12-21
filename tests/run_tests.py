@@ -202,7 +202,7 @@ async def auto_outcome_by_bidders(ctx):
 async def manual_archive_with_result(ctx):
     p = await ctx.start(base_seed(tenders=[tracked('A', 'prep'), tracked('B', 'prep')]))
     await p.click('nav [data-tab=tenders]')
-    await p.locator('#tenders details.more summary').first.click()
+    await p.locator('#tenders details.more:not(.exp) summary').first.click()
     await p.locator('#tenders details.more[open] [data-arch]').click()
     await p.click('.pick [data-r=nobid]')
     await p.wait_for_timeout(200)
@@ -441,6 +441,27 @@ async def accent_theme_switch(ctx):
         check(await p.evaluate('document.documentElement.dataset.accent') == ac, f'主題色沒有切換成 {ac}')
     await p.click('#accent-seg [data-ac=orange]'); await p.reload(); await p.wait_for_timeout(300)
     check(await p.evaluate('document.documentElement.dataset.accent') == 'orange', '重新整理後主題色應保留')
+    ctx.no_errors()
+
+
+@test
+async def export_progress_layout(ctx):
+    d = {'機關資料:機關名稱': '台灣中油股份有限公司', '機關資料:單位名稱': '採購處', '採購資料:採購金額級距': '巨額', '採購資料:預算金額': '345,625,007元',
+         '招標資料:招標方式': '公開招標', '招標資料:決標方式': '最低標', '招標資料:招標狀態': '第一次公開招標', '招標資料:公告日': '115/08/07',
+         '領投開標:截止投標': '115/09/10 17:00', '領投開標:開標時間': '115/09/11 10:00', '領投開標:開標地點': '505開標室',
+         '領投開標:是否須繳納押標金:押標金額度': '136萬9000元整', '領投開標:收受投標文件地點': 'B1外收發室', '其他:履約期限': '410工作天',
+         '其他:契約是否訂有依物價指數調整價金規定': '是', '其他:廠商資格摘要': '1.登記證明\n2.納稅證明', '其他:是否訂有與履約能力有關之特定資格': '是',
+         '其他:是否訂有與履約能力有關之特定資格:實績': '單次契約金額不低於1億元'}
+    ctx.mock.tenders = {'A': [{'date': 20260807, 'filename': 'A1', 'brief': {'type': '公開招標公告', 'title': '配氣站埋管工程'}, 'detail': d, 'unit_id': '1.1', 'job_number': 'A'}]}
+    p = await ctx.start(base_seed(tenders=[tracked('A', 'prep')]))
+    rows = await p.evaluate("fillInfo(sortedActive()).then(()=>progressTable(sortedActive()))")
+    got = {r[0]: r[1] for r in rows}
+    check(got['標案案號'] == 'A' and got['預算金額'] == 345625007 and got['押標金'] == 1369000, f'金額欄位錯誤：{got["預算金額"]} {got["押標金"]}')
+    check(got['開標地點'] == '505開標室' and got['履約期限'] == '410工作天' and got['決標方式'] == '最低標', '詳細欄位沒有帶出來')
+    check(got['特定資格'] == '單次契約金額不低於1億元', f'特定資格應只留內容：{got["特定資格"]!r}')
+    check([r[0] for r in rows][:3] == ['標案案號', '標案名稱', '機關名稱'], '列順序應與標案進度格式相同')
+    size = await p.evaluate("xlsxBlob(progressTable(sortedActive()),'標案進度').size")
+    check(size > 1000, 'Excel 檔產生失敗')
     ctx.no_errors()
 
 
