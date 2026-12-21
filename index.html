@@ -576,7 +576,7 @@ button.ib svg{width:15px;height:15px;flex:none;fill:none;stroke:currentColor;str
 const API = 'https://pcc-api.openfun.app';
 const VIEWER = 'https://openfunltd.github.io/pcc-viewer';
 const KEY = 'pcc_standalone_v1';
-const APP_VER = '20261221091205';
+const APP_VER = '20261221103752';
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const num = n => (n == null || n === '') ? '' : Number(n).toLocaleString('en-US');
@@ -710,14 +710,16 @@ function downloadCsv(filename, headers, rows){
   toast(`已匯出 ${rows.length} 筆 CSV`);
 }
 // ---------- 匯出「標案進度」格式（欄位在左、每件標案一欄；Excel 或 CSV） ----------
+const INFO_V = 2; // 欄位規則改過就加 1，匯出時會重新補抓
 const INFO_FIELDS = [
-  ['agency', /^機關資料:機關名稱$/], ['dept', /^機關資料:單位名稱$/], ['level', /採購金額級距$/], ['budget', /採購資料:預算金額$|標案內容:預算金額$/],
-  ['method', /:招標方式$/], ['award', /:決標方式$/], ['status', /:招標狀態$/], ['posted', /招標資料:公告日$/], ['view', /公開閱覽日期$/],
+  ['agency', /^(機關資料|標案內容):機關名稱$/], ['dept', /^機關資料:單位名稱$/], ['level', /採購金額級距$/], ['budget', /(採購資料|標案內容|已公告資料):預算金額$/],
+  ['method', /:招標方式$/], ['award', /:決標方式$/], ['status', /:招標狀態$/], ['posted', /:公告日(期)?$/], ['view', /公開閱覽日期$/],
   ['deadline', /截止投標$/], ['open', /開標時間$/], ['place', /開標地點$/], ['deposit', /押標金額度$/], ['receive', /收受投標文件地點$/],
   ['period', /履約期限$/], ['price', /依物價指數調整價金規定$/], ['qual', /廠商資格摘要$/],
 ];
-function collectInfo(info, d){
-  for (const [k, re] of INFO_FIELDS){ const v = pick(d, re); if (v != null && String(v).trim()) info[k] = String(v).trim(); }
+function collectInfo(info, d, onlyMissing){
+  for (const [k, re] of INFO_FIELDS){ if (onlyMissing && info[k]) continue; const v = pick(d, re); if (v != null && String(v).trim()) info[k] = String(v).replace(/^[\s\t]+|[\s\t]+$/g, ''); }
+  if (onlyMissing && info.special) return;
   const sp = Object.entries(d).filter(([k, v]) => /特定資格/.test(k) && v && !/^(是|否)/.test(String(v).trim())).map(([, v]) => String(v).trim());
   if (sp.length) info.special = [...new Set(sp)].join('\n');
 }
@@ -728,10 +730,10 @@ function cnAmount(v){
   return amount(s);
 }
 const PROGRESS_ROWS = [
-  ['標案案號', t => t.job_number], ['標案名稱', (t, L) => t.title || L.title || ''], ['機關名稱', (t, L, I) => I.agency || t.unit || L.unit || ''],
+  ['標案案號', t => t.job_number], ['標案名稱', (t, L) => L.title || t.title || ''], ['機關名稱', (t, L, I) => I.agency || t.unit || L.unit || ''],
   ['單位名稱', (t, L, I) => I.dept || ''], ['採購金額級距', (t, L, I) => I.level || ''], ['預算金額', (t, L, I) => L.budget || amount(I.budget) || ''],
-  ['招標方式', (t, L, I) => I.method || ''], ['決標方式', (t, L, I) => I.award || ''], ['招標狀態', (t, L, I) => I.status || L.status || ''],
-  ['公告日', (t, L, I) => I.posted || (I.view ? '閱覽 ' + I.view : '') || fmtRoc(L.posted || '')], ['截止投標', (t, L, I) => I.deadline || L.deadline || ''],
+  ['招標方式', (t, L, I) => I.method || ''], ['決標方式', (t, L, I) => I.award || ''], ['招標狀態', (t, L, I) => I.stage || I.status || L.status || ''],
+  ['公告日', (t, L, I) => (I.stage === '公開閱覽' && I.view ? I.view.replace(/\s*-\s*/, ' - ') : '') || I.posted || I.view || fmtRoc(L.posted || '')], ['截止投標', (t, L, I) => I.deadline || L.deadline || ''],
   ['開標時間', (t, L, I) => I.open || L.open || ''], ['開標地點', (t, L, I) => I.place || ''], ['押標金', (t, L, I) => cnAmount(I.deposit) || I.deposit || ''],
   ['收受投標文件地點', (t, L, I) => I.receive || ''], ['履約期限', (t, L, I) => I.period || ''], ['物價指數調整價金規定', (t, L, I) => I.price || ''],
   ['資格摘要', (t, L, I) => I.qual || ''], ['特定資格', (t, L, I) => I.special || ''],
@@ -742,7 +744,7 @@ function progressTable(list){
 }
 // 沒有詳細欄位的標案（舊資料）先補抓一次
 async function fillInfo(list){
-  const need = list.filter(t => !t.last?.info);
+  const need = list.filter(t => t.last?.info?.v !== INFO_V);
   for (let i = 0; i < need.length; i++){
     toast(`補抓標案詳細資料 ${i + 1}/${need.length}…`);
     try { await checkTender(need[i], []); } catch(e){}
@@ -772,15 +774,38 @@ function zipStore(files){
 function xlsxBlob(rows, sheetName){
   const x = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, '');
   const col = i => { let s = ''; i++; while (i){ const m = (i - 1) % 26; s = String.fromCharCode(65 + m) + s; i = (i - m - 1) / 26; } return s; };
-  const nCols = Math.max(...rows.map(r => r.length));
-  const sheetRows = rows.map((r, ri) => `<row r="${ri + 1}">${r.map((v, ci) => {
-    const ref = col(ci) + (ri + 1), st = ci === 0 ? 1 : ri === 1 ? 4 : 2;
-    if (v === '' || v == null) return `<c r="${ref}" s="${st}"/>`;
-    if (typeof v === 'number') return `<c r="${ref}" s="3"><v>${v}</v></c>`;
-    return `<c r="${ref}" s="${st}" t="inlineStr"><is><t xml:space="preserve">${x(v)}</t></is></c>`;
-  }).join('')}</row>`).join('');
-  const sheet = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetViews><sheetView workbookViewId="0"><pane xSplit="1" topLeftCell="B1" activePane="topRight" state="frozen"/></sheetView></sheetViews><sheetFormatPr defaultRowHeight="16.5"/><cols><col min="1" max="1" width="22" customWidth="1"/>${nCols > 1 ? `<col min="2" max="${nCols}" width="42" customWidth="1"/>` : ''}</cols><sheetData>${sheetRows}</sheetData><pageMargins left="0.5" right="0.5" top="0.6" bottom="0.6" header="0.3" footer="0.3"/><pageSetup paperSize="9" orientation="landscape"/></worksheet>`;
-  const styles = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><numFmts count="1"><numFmt numFmtId="164" formatCode="#,##0"/></numFmts><fonts count="2"><font><sz val="11"/><name val="Microsoft JhengHei"/></font><font><b/><sz val="11"/><name val="Microsoft JhengHei"/></font></fonts><fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FFEEF1F5"/></patternFill></fill></fills><borders count="2"><border/><border><left style="thin"><color rgb="FFD0D5DD"/></left><right style="thin"><color rgb="FFD0D5DD"/></right><top style="thin"><color rgb="FFD0D5DD"/></top><bottom style="thin"><color rgb="FFD0D5DD"/></bottom></border></borders><cellStyleXfs count="1"><xf/></cellStyleXfs><cellXfs count="5"><xf/><xf fontId="1" fillId="2" borderId="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment vertical="top" wrapText="1"/></xf><xf borderId="1" applyBorder="1" applyAlignment="1"><alignment vertical="top" wrapText="1"/></xf><xf numFmtId="164" borderId="1" applyNumberFormat="1" applyBorder="1" applyAlignment="1"><alignment horizontal="left" vertical="top"/></xf><xf fontId="1" borderId="1" applyFont="1" applyBorder="1" applyAlignment="1"><alignment vertical="top" wrapText="1"/></xf></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>`;
+  const nCols = Math.max(...rows.map(r => r.length)), W0 = 25.7, W = 45.7;
+  // 分組底色（同「標案進度」範本）：基本資料黃、招標綠、投開標橘、履約與資格灰藍、其他淺灰
+  const group = ri => ri <= 5 ? 0 : ri <= 9 ? 1 : ri <= 14 ? 2 : ri <= 18 ? 3 : 4;
+  const vis = s => { let n = 0; for (const ch of String(s)) n += /[\u2E80-\uFFEF]/.test(ch) ? 2 : 1.1; return n; };
+  const lines = (s, w) => String(s).split('\n').reduce((n, p) => n + Math.max(1, Math.ceil(vis(p) / (w - 2.5))), 0);
+  const sheetRows = rows.map((r, ri) => {
+    const g = group(ri);
+    let maxL = 1;
+    const cells = r.map((v, ci) => {
+      const ref = col(ci) + (ri + 1);
+      if (ci === 0) return `<c r="${ref}" s="${1 + g * 4}" t="inlineStr"><is><t xml:space="preserve">${x(v)}</t></is></c>`;
+      if (v === '' || v == null) return `<c r="${ref}" s="${2 + g * 4}"/>`;
+      if (typeof v === 'number') return `<c r="${ref}" s="${4 + g * 4}"><v>${v}</v></c>`;
+      const str = String(v), long = str.includes('\n') || vis(str) > 40;
+      maxL = Math.max(maxL, lines(str, W));
+      return `<c r="${ref}" s="${(long ? 3 : 2) + g * 4}" t="inlineStr"><is><t xml:space="preserve">${x(str)}</t></is></c>`;
+    }).join('');
+    const ht = Math.max(22, Math.round((maxL * 15.5 + 8) * 4) / 4);
+    return `<row r="${ri + 1}" ht="${ht}" customHeight="1">${cells}</row>`;
+  }).join('');
+  const sheet = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetViews><sheetView workbookViewId="0"><pane xSplit="1" topLeftCell="B1" activePane="topRight" state="frozen"/></sheetView></sheetViews><sheetFormatPr defaultRowHeight="16.5"/><cols><col min="1" max="1" width="${W0}" customWidth="1"/>${nCols > 1 ? `<col min="2" max="${nCols}" width="${W}" customWidth="1"/>` : ''}</cols><sheetData>${sheetRows}</sheetData><pageMargins left="0.4" right="0.4" top="0.5" bottom="0.5" header="0.3" footer="0.3"/><pageSetup paperSize="9" orientation="landscape" fitToHeight="0"/></worksheet>`;
+  const FILLS = ['FFFFF2CC', 'FFE2EFDA', 'FFFCE4D6', 'FFD6DCE4', 'FFEDEDED'];
+  const al = (h, wrap = 1) => `<alignment horizontal="${h}" vertical="center"${wrap ? ' wrapText="1"' : ''}${h === 'left' ? ' indent="1"' : ''}/>`;
+  const xfs = ['<xf/>'];
+  FILLS.forEach((_, g) => {
+    const f = g + 2;
+    xfs.push(`<xf fontId="1" fillId="${f}" borderId="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1">${al('center')}</xf>`); // 標題
+    xfs.push(`<xf fontId="0" fillId="${f}" borderId="1" applyFill="1" applyBorder="1" applyAlignment="1">${al('center')}</xf>`); // 短文字置中
+    xfs.push(`<xf fontId="0" fillId="${f}" borderId="1" applyFill="1" applyBorder="1" applyAlignment="1">${al('left')}</xf>`); // 長文字靠左
+    xfs.push(`<xf numFmtId="164" fontId="0" fillId="${f}" borderId="1" applyNumberFormat="1" applyFill="1" applyBorder="1" applyAlignment="1">${al('center', 0)}</xf>`); // 金額
+  });
+  const styles = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><numFmts count="1"><numFmt numFmtId="164" formatCode="#,##0"/></numFmts><fonts count="2"><font><sz val="11"/><name val="標楷體"/><family val="4"/><charset val="136"/></font><font><sz val="12"/><name val="標楷體"/><family val="4"/><charset val="136"/></font></fonts><fills count="${FILLS.length + 2}"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill>${FILLS.map(c => `<fill><patternFill patternType="solid"><fgColor rgb="${c}"/><bgColor indexed="64"/></patternFill></fill>`).join('')}</fills><borders count="2"><border/><border><left style="thin"><color auto="1"/></left><right style="thin"><color auto="1"/></right><top style="thin"><color auto="1"/></top><bottom style="thin"><color auto="1"/></bottom><diagonal/></border></borders><cellStyleXfs count="1"><xf/></cellStyleXfs><cellXfs count="${xfs.length}">${xfs.join('')}</cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>`;
   return zipStore([
     ['[Content_Types].xml', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/></Types>`],
     ['_rels/.rels', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>`],
@@ -1183,7 +1208,8 @@ async function checkTenderRaw(t, newEvents){
   const L = { timeline: [], winners: [], unit: unitName }, info = {};
   for (const r of recs){
     const d = (r.detail && typeof r.detail === 'object') ? r.detail : {};
-    if (!AWARDED(r.brief?.type)) collectInfo(info, d);
+    collectInfo(info, d, AWARDED(r.brief?.type)); // 決標公告只補缺的欄位
+    if (/閱覽/.test(r.brief?.type || '')) info.stage = '公開閱覽'; else if (/公開徵求/.test(r.brief?.type || '')) info.stage = '公開徵求'; else if (isFormal(r.brief?.type)) info.stage = '';
     L.title = r.brief?.title || L.title;
     L.deadline = pick(d, /截止投標/) || L.deadline;
     L.open = pick(d, /開標時間/) || L.open;
@@ -1223,7 +1249,7 @@ async function checkTenderRaw(t, newEvents){
   L.status = t.wait_formal && !t.formal_found && (onlyView || !L.timeline.length) ? '等待正式上網' : (L.timeline.at(-1)?.type || '查無資料');
   t.title = t.title || L.title; t.unit = unitName;
   L.checkedAt = new Date().toISOString();
-  if (Object.keys(info).length) L.info = info;
+  if (Object.keys(info).length){ info.v = INFO_V; L.info = info; }
   t.last = L;
 }
 
