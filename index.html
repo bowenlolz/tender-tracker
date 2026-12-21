@@ -576,7 +576,7 @@ button.ib svg{width:15px;height:15px;flex:none;fill:none;stroke:currentColor;str
 const API = 'https://pcc-api.openfun.app';
 const VIEWER = 'https://openfunltd.github.io/pcc-viewer';
 const KEY = 'pcc_standalone_v1';
-const APP_VER = '20261221103752';
+const APP_VER = '20261221104848';
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const num = n => (n == null || n === '') ? '' : Number(n).toLocaleString('en-US');
@@ -625,7 +625,7 @@ function friendlyErr(e){
   if (/token/i.test(m)) return m.replace(/^資料來源回應：/, '') + '（可到「設定」填寫歐噴 token）';
   return m.replace(/^資料來源回應：/, '資料來源：');
 }
-function toast(msg){ const t = $('#toast'); t.textContent = msg; t.classList.add('on'); clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove('on'), 2800); }
+function toast(msg, ms){ const t = $('#toast'); t.textContent = msg; t.classList.add('on'); clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove('on'), ms || 2800); }
 
 // ---------- 備標階段、CSV、行事曆 (.ics)、廠商 IndexedDB 快取 ----------
 const STAGES = [
@@ -710,24 +710,53 @@ function downloadCsv(filename, headers, rows){
   toast(`已匯出 ${rows.length} 筆 CSV`);
 }
 // ---------- 匯出「標案進度」格式（欄位在左、每件標案一欄；Excel 或 CSV） ----------
-const INFO_V = 2; // 欄位規則改過就加 1，匯出時會重新補抓
+const INFO_V = 3; // 欄位規則改過就加 1，匯出時會重新補抓
 const INFO_FIELDS = [
   ['agency', /^(機關資料|標案內容):機關名稱$/], ['dept', /^機關資料:單位名稱$/], ['level', /採購金額級距$/], ['budget', /(採購資料|標案內容|已公告資料):預算金額$/],
   ['method', /:招標方式$/], ['award', /:決標方式$/], ['status', /:招標狀態$/], ['posted', /:公告日(期)?$/], ['view', /公開閱覽日期$/],
   ['deadline', /截止投標$/], ['open', /開標時間$/], ['place', /開標地點$/], ['deposit', /押標金額度$/], ['receive', /收受投標文件地點$/],
-  ['period', /履約期限$/], ['price', /依物價指數調整價金規定$/], ['qual', /廠商資格摘要$/],
+  ['period', /履約期限$/], ['price', /依物價指數調整價金規定$/], ['qual', /廠商資格摘要$/], ['memo', /(其他|標案內容):附加說明$/],
 ];
+// 公告內容常夾雜換行、Tab 與空白，整理成乾淨的文字
+const cleanText = v => String(v ?? '').replace(/\r/g, '').replace(/[\t\u3000 ]+/g, ' ').replace(/ *\n */g, '\n').replace(/\n{2,}/g, '\n').trim();
+// 從附加說明裡找出含關鍵字的那一段（1. 2. 3. 編號分段）
+function memoPart(memo, re, toEnd){
+  const m = cleanText(memo); if (!m) return '';
+  const parts = m.split(/(?=(?:^|\s|\n)(?:\d{1,2}|[一二三四五六七八九十]{1,2})[.、．](?!\d))/);
+  const i = parts.findIndex(p => re.test(p));
+  if (i < 0) return '';
+  return (toEnd ? parts.slice(i).join('') : parts[i]).trim();
+}
 function collectInfo(info, d, onlyMissing){
-  for (const [k, re] of INFO_FIELDS){ if (onlyMissing && info[k]) continue; const v = pick(d, re); if (v != null && String(v).trim()) info[k] = String(v).replace(/^[\s\t]+|[\s\t]+$/g, ''); }
+  for (const [k, re] of INFO_FIELDS){ if (onlyMissing && info[k]) continue; const v = pick(d, re); if (v != null && cleanText(v)) info[k] = cleanText(v); }
+  if (info.qual) info.qual = info.qual.replace(/^除上述外之其他資格\s*/, '');
   if (onlyMissing && info.special) return;
-  const sp = Object.entries(d).filter(([k, v]) => /特定資格/.test(k) && v && !/^(是|否)/.test(String(v).trim())).map(([, v]) => String(v).trim());
+  const sp = Object.entries(d).filter(([k, v]) => /特定資格/.test(k) && v && !/^(是|否)/.test(String(v).trim()))
+    .map(([, v]) => cleanText(v).replace(/【須於招標文件載明者為限】\s*/g, '')).filter(Boolean);
   if (sp.length) info.special = [...new Set(sp)].join('\n');
+}
+// 特定資格、履約期限常寫在附加說明裡：有的話用附加說明的完整內容
+function finishInfo(info){
+  if (!info.memo) return info;
+  const sp = memoPart(info.memo, /特定資格/, true);
+  if (sp && sp.length > (info.special || '').length) info.special = sp;
+  if (!info.period || /詳(附加說明|契約|招標文件)/.test(info.period)){ const pd = memoPart(info.memo, /履約期限|工作天|日曆天|竣工/); if (pd) info.period = info.period ? `${info.period}：${pd}` : pd; }
+  return info;
 }
 // 「136萬9000元整」「3,450,000元」→ 數字
 function cnAmount(v){
-  if (v == null) return null; const s = String(v).replace(/,/g, '');
-  if (/[億萬]/.test(s)){ const m = s.match(/(?:(\d+)億)?(?:(\d+)萬)?(\d+)?/); if (m && (m[1] || m[2])) return (+m[1] || 0) * 1e8 + (+m[2] || 0) * 1e4 + (+m[3] || 0); }
-  return amount(s);
+  if (v == null) return null;
+  const s = String(v).replace(/,/g, '').replace(/[^\d億萬千百]/g, '');
+  if (!/\d/.test(s)) return null; // 國字大寫金額：保留原文
+  if (!/[億萬千百]/.test(s)) return +s || null;
+  let total = 0, sec = 0;
+  for (const [, n, u, plain] of s.matchAll(/(\d*)([億萬千百])|(\d+)/g)){
+    if (plain){ sec += +plain; continue; }
+    const k = n === '' ? null : +n;
+    if (u === '億' || u === '萬'){ total += ((sec + (k ?? 0)) || 1) * (u === '億' ? 1e8 : 1e4); sec = 0; }
+    else sec += (k ?? 1) * (u === '千' ? 1000 : 100);
+  }
+  return total + sec || null;
 }
 const PROGRESS_ROWS = [
   ['標案案號', t => t.job_number], ['標案名稱', (t, L) => L.title || t.title || ''], ['機關名稱', (t, L, I) => I.agency || t.unit || L.unit || ''],
@@ -745,11 +774,13 @@ function progressTable(list){
 // 沒有詳細欄位的標案（舊資料）先補抓一次
 async function fillInfo(list){
   const need = list.filter(t => t.last?.info?.v !== INFO_V);
+  let fail = 0;
   for (let i = 0; i < need.length; i++){
     toast(`補抓標案詳細資料 ${i + 1}/${need.length}…`);
-    try { await checkTender(need[i], []); } catch(e){}
+    try { await checkTender(need[i], []); } catch(e){ fail++; }
   }
   if (need.length) save();
+  return fail;
 }
 function csvTable(rows){
   const cell = v => { let s = String(v ?? ''); if (typeof v !== 'number' && /^[\s]*[=+@-]/.test(s)) s = "'" + s; return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
@@ -818,11 +849,11 @@ function xlsxBlob(rows, sheetName){
 async function exportProgress(kind){
   const list = sortedActive();
   if (!list.length) return toast('目前沒有追蹤中的標案');
-  await fillInfo(list);
+  const fail = await fillInfo(list);
   const rows = progressTable(list), day = new Date().toISOString().slice(0, 10);
   if (kind === 'xlsx') downloadBlob(xlsxBlob(rows, '標案進度'), `標案進度-${day}.xlsx`);
   else downloadBlob(new Blob([csvTable(rows)], { type: 'text/csv;charset=utf-8' }), `標案進度-${day}.csv`);
-  toast(`已匯出 ${list.length} 件標案（${kind === 'xlsx' ? 'Excel' : 'CSV'}）`);
+  toast(`已匯出 ${list.length} 件標案（${kind === 'xlsx' ? 'Excel' : 'CSV'}）` + (fail ? `，其中 ${fail} 件資料抓取失敗（多半是查詢太頻繁），稍後再匯出一次即可補齊` : ''), fail ? 8000 : undefined);
 }
 function icsEsc(s){ return String(s || '').replace(/\\/g, '\\\\').replace(/\r?\n/g, '\\n').replace(/;/g, '\\;').replace(/,/g, '\\,'); }
 function icsUtc(d){ return d.toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, ''); }
@@ -1249,7 +1280,7 @@ async function checkTenderRaw(t, newEvents){
   L.status = t.wait_formal && !t.formal_found && (onlyView || !L.timeline.length) ? '等待正式上網' : (L.timeline.at(-1)?.type || '查無資料');
   t.title = t.title || L.title; t.unit = unitName;
   L.checkedAt = new Date().toISOString();
-  if (Object.keys(info).length){ info.v = INFO_V; L.info = info; }
+  if (Object.keys(info).length){ finishInfo(info); info.v = INFO_V; L.info = info; }
   t.last = L;
 }
 
