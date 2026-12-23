@@ -583,7 +583,7 @@ button.ib svg{width:15px;height:15px;flex:none;fill:none;stroke:currentColor;str
 const API = 'https://pcc-api.openfun.app';
 const VIEWER = 'https://openfunltd.github.io/pcc-viewer';
 const KEY = 'pcc_standalone_v1';
-const APP_VER = '20261223123739';
+const APP_VER = '20261223124825';
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const num = n => (n == null || n === '') ? '' : Number(n).toLocaleString('en-US');
@@ -3722,10 +3722,11 @@ async function teamSetMembers(roles, names){
   const { F } = CLOUD.fb;
   await F.updateDoc(teamRef(), { roles, names, memberEmails: Object.keys(roles), updated: F.serverTimestamp(), updatedBy: myEmail() });
 }
-function renderTeam(){
+function renderTeam(){ renderTeam0(); const r = $('#tm-retry'); if (r) r.onclick = () => { TEAM.err = ''; renderTeam(); teamInit(); }; }
+function renderTeam0(){
   const el = $('#team'); if (!el) return;
   if (!CLOUD.user){ el.innerHTML = '<p class="m" style="margin:0">先在上面登入帳號，才能使用公司共用清單。</p>'; return; }
-  const err = TEAM.err ? `<p class="m" style="color:var(--no);margin:6px 0">${esc(TEAM.err)}</p>` : '';
+  const err = TEAM.err ? `<p class="m" style="color:var(--no);margin:6px 0">${esc(TEAM.err)}　<button class="b g s" id="tm-retry">重新檢查</button></p>` : '';
   if (!S.teamId){
     el.innerHTML = `${err}<p class="m" style="margin:0 0 10px">建立後，全公司共用同一份追蹤標案、歷史標案和觀察廠商；誰改了什麼會記下來。主題、token、推薦設定仍是每個人自己的。</p>
       ${TEAM.invite ? `<div style="margin-bottom:10px;padding:10px 12px;border-radius:10px;background:var(--hl-bg);border:1px solid var(--hl-line);color:var(--hl-ink)">你已被加入「${esc(TEAM.invite.name || '公司共用清單')}」　<button class="b s" id="tm-accept">加入</button></div>` : ''}
