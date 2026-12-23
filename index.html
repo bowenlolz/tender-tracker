@@ -583,7 +583,7 @@ button.ib svg{width:15px;height:15px;flex:none;fill:none;stroke:currentColor;str
 const API = 'https://pcc-api.openfun.app';
 const VIEWER = 'https://openfunltd.github.io/pcc-viewer';
 const KEY = 'pcc_standalone_v1';
-const APP_VER = '20261223122351';
+const APP_VER = '20261223123739';
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const num = n => (n == null || n === '') ? '' : Number(n).toLocaleString('en-US');
@@ -3375,7 +3375,7 @@ function cloudErr(e){
   const c = e?.code || e?.message || '';
   const M = { 'auth/invalid-credential': 'Email 或密碼不對', 'auth/wrong-password': 'Email 或密碼不對', 'auth/user-not-found': '找不到這個帳號，請向管理者申請', 'auth/invalid-email': 'Email 格式不對',
     'auth/email-already-in-use': '這個 Email 已經有帳號了，直接登入即可', 'auth/weak-password': '密碼至少要 6 個字', 'auth/missing-password': '請輸入密碼', 'auth/too-many-requests': '嘗試太多次，請稍後再試',
-    'auth/network-request-failed': '網路連不上，請確認網路', 'auth/operation-not-allowed': 'Firebase 還沒開啟「電子郵件／密碼」登入', 'auth/admin-restricted-operation': '已關閉建立新帳號，請用原本的帳號登入',
+    'auth/network-request-failed': '網路連不上，請確認網路', 'auth/unauthorized-continue-uri': 'Firebase 還沒把這個網址加入授權網域', 'auth/unauthorized-domain': 'Firebase 還沒把這個網址加入授權網域', 'auth/quota-exceeded': '今天寄信次數已達上限，請明天再試或改用密碼登入', 'auth/operation-not-allowed': 'Firebase 還沒開啟這種登入方式（請管理者到 Authentication → 登入方式開啟）', 'auth/admin-restricted-operation': '帳號建立被關閉：請管理者在 Firebase 開啟「建立帳戶」',
     'permission-denied': '雲端資料庫拒絕存取（請檢查 Firestore 規則）', 'unavailable': '暫時連不上雲端，網路恢復後會自動同步' };
   for (const k in M) if (c.includes(k)) return M[k];
   if (/dynamically imported|Failed to fetch|Importing a module/i.test(c)) return '雲端元件載入失敗，請確認網路後再試';
@@ -3404,11 +3404,15 @@ function renderAcct(){
   if (!FIREBASE_CONFIG){ el.innerHTML = '<p class="m">還沒有啟用。設定好 Firebase 專案後，就能用同一組 Email 在每台裝置登入，自動同步追蹤清單和公司設定。</p>'; return; }
   if (CLOUD.user === undefined){ el.innerHTML = `<p class="m">${esc(CLOUD.err || '連線中…')}</p>`; return; }
   if (!CLOUD.user){
-    el.innerHTML = `<p class="m" style="margin:4px 0 10px">用同一組 Email 在手機、平板、電腦登入，追蹤清單、公司設定、推薦關鍵字會自動同步。第一次登入時，這台的資料會合併到帳號裡。<br>帳號由管理者建立，還沒有帳號請向管理者申請。</p>
+    el.innerHTML = `<p class="m" style="margin:4px 0 10px">用同一組 Email 在手機、平板、電腦登入，追蹤清單、公司設定、推薦關鍵字會自動同步。第一次登入時，這台的資料會合併到帳號裡。</p>
+      <div class="m" style="margin:0 0 6px;font-weight:600;color:var(--ink)">用 Email 登入連結（不用密碼）</div>
       <input id="ac-email" type="email" placeholder="Email" autocomplete="username" inputmode="email" autocapitalize="off">
-      <input id="ac-pw" type="password" placeholder="密碼（至少 6 個字）" autocomplete="current-password" style="margin-top:8px">
-      <div class="m" id="ac-msg" style="margin-top:6px;min-height:1.2em;color:var(--no)">${esc(CLOUD.err)}</div>
-      <div class="row" style="margin-top:6px"><button class="b" id="ac-in">登入</button><span class="sp"></span><button class="b g" id="ac-reset" style="font-size:13px">忘記密碼</button></div>`;
+      <div class="row" style="margin-top:8px"><button class="b" id="ac-link">寄登入連結到信箱</button></div>
+      <details id="ac-pwd" style="margin-top:12px"${S.pwLogin ? ' open' : ''}><summary class="m" style="cursor:pointer">改用密碼登入</summary>
+        <input id="ac-pw" type="password" placeholder="密碼（至少 6 個字）" autocomplete="current-password" style="margin-top:8px">
+        <div class="row" style="margin-top:8px"><button class="b g" id="ac-in">密碼登入</button><span class="sp"></span><button class="b g" id="ac-reset" style="font-size:13px">忘記密碼</button></div>
+      </details>
+      <div class="m" id="ac-msg" style="margin-top:8px;min-height:1.2em;color:var(--no)">${esc(CLOUD.err)}</div>`;
     const go = async fn => {
       const email = $('#ac-email').value.trim(), pw = $('#ac-pw').value, m = $('#ac-msg');
       if (!email){ m.textContent = '請輸入 Email'; return; }
@@ -3416,7 +3420,15 @@ function renderAcct(){
       try { CLOUD.err = ''; await fn(email, pw); }
       catch(e){ m.style.color = 'var(--no)'; m.textContent = cloudErr(e); }
     };
-    $('#ac-in').onclick = () => go(async (e, p) => { const { Au, auth } = await loadFirebase(); await Au.signInWithEmailAndPassword(auth, e, p); });
+    $('#ac-in').onclick = () => go(async (e, p) => { const { Au, auth } = await loadFirebase(); await Au.signInWithEmailAndPassword(auth, e, p); S.pwLogin = true; });
+    $('#ac-link').onclick = () => go(async e => {
+      if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(e)) throw Object.assign(new Error('Email 格式不對'), { code: 'auth/invalid-email' });
+      const { Au, auth } = await loadFirebase();
+      await Au.sendSignInLinkToEmail(auth, e, { url: location.origin + location.pathname, handleCodeInApp: true });
+      try { localStorage.setItem('tt_link_email', e.toLowerCase()); } catch(_){}
+      const m = $('#ac-msg'); m.style.color = 'var(--ok)';
+      m.innerHTML = `已寄出登入連結到 <b>${esc(e)}</b>。<br>請用<b>這台裝置</b>打開信箱，點信裡的連結就會登入（沒收到請看垃圾郵件，寄件者是 noreply@…firebaseapp.com）。`;
+    });
     $('#ac-pw').addEventListener('keydown', e => { if (e.key === 'Enter') $('#ac-in').click(); });
     $('#ac-reset').onclick = () => go(async e => { const { Au, auth } = await loadFirebase(); await Au.sendPasswordResetEmail(auth, e); const m = $('#ac-msg'); m.style.color = 'var(--ok)'; m.textContent = '已寄出重設密碼信，請到信箱收信（也看一下垃圾郵件）'; });
     return;
@@ -3472,9 +3484,48 @@ async function loadFirestore(){
   fsLoading ||= import(FB_SDK + 'firebase-firestore.js').then(F => { CLOUD.fb.F = F; CLOUD.fb.db = F.getFirestore(CLOUD.fb.app); }).catch(e => { fsLoading = null; throw e; });
   return fsLoading;
 }
+// 從信裡的登入連結打開：完成登入，並把網址上的驗證碼清掉
+async function finishEmailLink(){
+  const href = location.href;
+  if (!/[?&](oobCode|apiKey)=/.test(href) || !/mode=signIn/.test(href)) return false;
+  const clean = () => history.replaceState(null, '', location.pathname + location.hash);
+  try {
+    const { Au, auth } = await loadFirebase();
+    if (!Au.isSignInWithEmailLink(auth, href)){ clean(); return false; }
+    let email = ''; try { email = localStorage.getItem('tt_link_email') || ''; } catch(_){}
+    if (!email){
+      document.querySelector('nav [data-tab=backup]')?.click();
+      email = (await askEmail()) || '';
+      if (!email){ clean(); return false; }
+    }
+    await Au.signInWithEmailLink(auth, email, href);
+    try { localStorage.removeItem('tt_link_email'); } catch(_){}
+    clean(); toast('已登入 ' + email);
+    return true;
+  } catch(e){
+    clean();
+    CLOUD.err = /invalid-action-code|expired-action-code/.test(e?.code || '') ? '這個登入連結已失效或用過了，請重新寄一次' : /admin-restricted-operation/.test(e?.code || '') ? '帳號建立被關閉：請管理者在 Firebase 開啟「建立帳戶」' : /invalid-email/.test(e?.code || '') ? '輸入的 Email 跟收到連結的信箱不一樣' : cloudErr(e);
+    CLOUD.user = null; renderAcct(); document.querySelector('nav [data-tab=backup]')?.click();
+    return false;
+  }
+}
+function askEmail(){
+  return new Promise(done => {
+    const wrap = document.createElement('div'); wrap.className = 'pick-wrap';
+    wrap.innerHTML = `<div class="pick" role="dialog" aria-modal="true" aria-label="確認 Email"><div class="t">確認 Email</div>
+      <div class="m" style="margin:4px 0 10px">這個登入連結是在另一台裝置申請的，請輸入收到連結的 Email。</div>
+      <input id="ask-em" type="email" inputmode="email" autocapitalize="off" placeholder="Email">
+      <div class="row" style="margin-top:10px"><button class="b" data-c="ok">登入</button><span class="sp"></span><button class="b g" data-c="no">取消</button></div></div>`;
+    const close = v => { wrap.remove(); done(v); };
+    wrap.addEventListener('click', e => { const b = e.target.closest('[data-c]'); if (b) close(b.dataset.c === 'ok' ? wrap.querySelector('#ask-em').value.trim().toLowerCase() : ''); });
+    wrap.querySelector('#ask-em')?.addEventListener('keydown', e => { if (e.key === 'Enter') close(e.target.value.trim().toLowerCase()); });
+    document.body.appendChild(wrap); wrap.querySelector('#ask-em').focus();
+  });
+}
 async function cloudInit(){
   S.device ||= Math.random().toString(36).slice(2, 10);
   if (!FIREBASE_CONFIG){ renderAcct(); return; }
+  if (/[?&]oobCode=/.test(location.search) && /mode=signIn/.test(location.search)){ renderAcct(); finishEmailLink(); return; }
   if (!S.cloudUid){ CLOUD.user = null; renderAcct(); return; }
   renderAcct();
   const go = () => loadFirebase().catch(() => { CLOUD.err = '雲端元件載入失敗，請確認網路後重新整理'; renderAcct(); });
@@ -3697,7 +3748,7 @@ function renderTeam(){
     <ul class="list tm-list">${members.map(([e, r]) => `<li><div style="flex:1;min-width:0"><b>${esc(d.names[e] || e.split('@')[0])}</b>${e === myEmail() ? '（我）' : ''}<div class="m" style="overflow:hidden;text-overflow:ellipsis">${esc(e)}</div></div>
       ${owner && r !== 'owner' ? `<select data-tm-role="${esc(e)}" aria-label="權限"><option value="editor"${r === 'editor' ? ' selected' : ''}>可編輯</option><option value="viewer"${r === 'viewer' ? ' selected' : ''}>只能檢視</option></select><button class="b g s" data-tm-del="${esc(e)}" aria-label="移除 ${esc(e)}">移除</button>` : `<span class="m">${ROLE_LABEL[r] || r}</span>`}</li>`).join('')}</ul>
     ${owner ? `<div class="sec" style="margin-top:12px">加入同事</div>
-      <p class="m" style="margin:0 0 8px">先在 Firebase 幫同事建立帳號（Authentication → Add user），再把同一個 Email 加到這裡。同事登入後會看到加入邀請。</p>
+      <p class="m" style="margin:0 0 8px">把同事的 Email 加到這裡，同事在「設定 → 帳號登入」輸入同一個 Email、按「寄登入連結到信箱」，點信裡的連結登入後就會看到加入邀請。不用另外建帳號。</p>
       <input id="tm-email" type="email" placeholder="同事的 Email" autocapitalize="off" inputmode="email">
       <div class="row" style="margin-top:8px"><input id="tm-who" placeholder="顯示名稱（例如：王小明）" style="flex:1"><select id="tm-role"><option value="editor">可編輯</option><option value="viewer">只能檢視</option></select><button class="b" id="tm-add">加入</button></div>
       <div class="row" style="margin-top:14px"><span class="sp"></span><button class="b g s danger" id="tm-drop">解散公司清單</button></div>`

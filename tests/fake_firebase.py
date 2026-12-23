@@ -12,6 +12,9 @@ async function call(p,b){const r=await fetch('http://mock.fb/'+p,{method:'POST',
 export async function signInWithEmailAndPassword(a,email,pw){const j=await call('signin',{email,pw});cur={uid:j.uid,email};localStorage.setItem(LS,JSON.stringify(cur));cb(cur);return{user:cur}}
 export async function signOut(){cur=null;localStorage.removeItem(LS);cb(null)}
 export async function sendPasswordResetEmail(){}
+export async function sendSignInLinkToEmail(a,email,o){await call('sendlink',{email,url:o.url})}
+export function isSignInWithEmailLink(a,href){return /oobCode=/.test(href)&&/mode=signIn/.test(href)}
+export async function signInWithEmailLink(a,email,href){const code=new URL(href).searchParams.get('oobCode');const j=await call('linksignin',{email,code});cur={uid:j.uid,email};localStorage.setItem(LS,JSON.stringify(cur));cb(cur);return{user:cur}}
 export const EmailAuthProvider={credential(){}};export async function reauthenticateWithCredential(){};export async function updatePassword(){}""",
 'firebase-firestore.js': r"""export function getFirestore(){return {}}
 const who=()=>{const u=JSON.parse(localStorage.getItem('mockfbuser')||'null');return u?{'x-uid':u.uid,'x-email':u.email}:{}};
@@ -38,6 +41,7 @@ class FakeFirebase:
         self.db = {}        # path -> {'v': n, 'd': dict}
         self.ids = itertools.count(1)
         self.denied = []
+        self.links = {}; self.sent = []; self.signup = True
 
     async def setup(self, ctx):
         await ctx.route('https://www.gstatic.com/firebasejs/**', lambda r: r.fulfill(status=200, content_type='text/javascript', headers=CORS, body=MOD[r.request.url.rsplit('/', 1)[1]]))
@@ -85,6 +89,17 @@ class FakeFirebase:
         h = rq.headers
         auth = {'uid': h['x-uid'], 'email': h['x-email']} if h.get('x-uid') else None
         body = json.loads(rq.post_data) if rq.post_data else None
+        if p == 'sendlink':
+            code = 'c%d' % next(self.ids); self.links[code] = body['email'].lower(); self.sent.append((body['email'].lower(), body['url'] + '?apiKey=k&oobCode=' + code + '&mode=signIn&lang=zh'))
+            return await self.reply(route, {})
+        if p == 'linksignin':
+            em = self.links.pop(body['code'], None)
+            if not em: return await self.reply(route, {'error': 'auth/invalid-action-code'})
+            if em != body['email'].lower(): return await self.reply(route, {'error': 'auth/invalid-email'})
+            if em not in self.users:
+                if not self.signup: return await self.reply(route, {'error': 'auth/admin-restricted-operation'})
+                self.users[em] = (None, 'u' + em.split('@')[0])
+            return await self.reply(route, {'uid': self.users[em][1]})
         if p == 'signin':
             u = self.users.get(body['email'].lower())
             return await self.reply(route, {'uid': u[1]} if u and u[0] == body['pw'] else {'error': 'auth/invalid-credential'})

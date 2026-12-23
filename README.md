@@ -49,9 +49,14 @@ python tests/run_tests.py
 ### 使用步驟（管理者）
 
 1. Firebase 主控台 → Firestore Database → 規則，換成下面的規則並「發布」
-2. Firebase 主控台 → Authentication → Users → Add user，替每位同事建立 Email 帳號
+2. Firebase 主控台 → Authentication：
+   - 「登入方式」→ 電子郵件/密碼 → 開啟「電子郵件連結（無密碼登入）」
+   - 「設定」→ 使用者動作 → 勾選「啟用建立（註冊）」
+   - 「設定」→ 授權網域 → 確認有 `bowenlolz.github.io`
 3. 網站「設定 → 公司共用清單」→ 建立，再輸入同事的 Email、名稱和權限
-4. 同事登入後會跳出加入邀請
+4. 同事打開網站「設定 → 帳號登入」，輸入同一個 Email → 寄登入連結到信箱 → 點信裡的連結，登入後會跳出加入邀請（不用另外建帳號）
+
+開放建立帳號後，任何人都能用自己的 Email 登入成個人帳號，但只看得到自己的資料；只有被加進公司清單的 Email 才看得到公司資料。
 
 ### Firestore 規則
 

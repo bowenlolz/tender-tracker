@@ -479,7 +479,7 @@ async def team_shared_list(ctx):
         await p.goto(ctx.base + '/index.html')
         await p.evaluate("s=>localStorage.setItem('pcc_standalone_v1',s)", json.dumps(base_seed(tenders=tenders))); await p.reload()
         await p.wait_for_function('typeof S==="object"'); await p.click('nav [data-tab=backup]')
-        await p.fill('#ac-email', email); await p.fill('#ac-pw', 'pw123456'); await p.click('#ac-in')
+        await p.click('#ac-pwd summary'); await p.fill('#ac-email', email); await p.fill('#ac-pw', 'pw123456'); await p.click('#ac-in')
         await p.wait_for_function('CLOUD.user && CLOUD.fb && CLOUD.fb.F && TEAM.checked', timeout=15000)
         pages[email] = c
         return p
@@ -518,6 +518,53 @@ async def team_shared_list(ctx):
     finally:
         for c in pages.values():
             await c.close()
+
+
+@test
+async def email_link_login(ctx):
+    """Email 登入連結：寄信、從連結登入（同一台、另一台需輸入 Email）、連結只能用一次、被加入公司清單後看到邀請"""
+    from fake_firebase import FakeFirebase
+    fb = FakeFirebase({'boss@dy.tw': ('pw123456', 'uBoss')})
+    c = await ctx.browser.new_context(viewport={'width': 390, 'height': 844}, service_workers='block')
+    await fb.setup(c); await c.route('**/pcc-api.openfun.app/**', ctx.mock.handle)
+    errs = []
+    try:
+        boss = await c.new_page(); boss.on('pageerror', lambda e: errs.append(str(e)))
+        await boss.goto(ctx.base + '/index.html'); await boss.click('nav [data-tab=backup]')
+        await boss.click('#ac-pwd summary'); await boss.fill('#ac-email', 'boss@dy.tw'); await boss.fill('#ac-pw', 'pw123456'); await boss.click('#ac-in')
+        await boss.wait_for_function('CLOUD.user && TEAM.checked', timeout=15000)
+        await boss.fill('#tm-name', '得意營造'); await boss.click('#tm-create'); await boss.click('.pick [data-c=ok]')
+        await boss.wait_for_function("TEAM.role==='owner'")
+        await boss.fill('#tm-email', 'new@dy.tw'); await boss.click('#tm-add'); await boss.wait_for_function("TEAM.doc.memberEmails.includes('new@dy.tw')")
+        # 新同事：另一個瀏覽器、從沒建過帳號
+        c2 = await ctx.browser.new_context(viewport={'width': 390, 'height': 844}, service_workers='block')
+        await fb.setup(c2); await c2.route('**/pcc-api.openfun.app/**', ctx.mock.handle)
+        p = await c2.new_page(); p.on('pageerror', lambda e: errs.append(str(e)))
+        await p.goto(ctx.base + '/index.html'); await p.click('nav [data-tab=backup]')
+        await p.fill('#ac-email', 'New@dy.tw'); await p.click('#ac-link')
+        await p.wait_for_function("document.getElementById('ac-msg').textContent.includes('已寄出')")
+        check(fb.sent and fb.sent[-1][0] == 'new@dy.tw', '應寄出登入連結')
+        link = fb.sent[-1][1]
+        await p.goto(link)
+        await p.wait_for_function('CLOUD.user && TEAM.checked', timeout=15000)
+        check('oobCode' not in p.url, '登入後網址上的驗證碼應清掉')
+        await p.wait_for_selector('.pick [data-c=join]'); await p.click('.pick [data-c=join]')
+        await p.wait_for_function('S.teamId', timeout=10000)
+        # 再用同一個連結 → 失效
+        p2 = await c2.new_page(); await p2.goto(ctx.base + '/README.md'); await p2.evaluate("localStorage.removeItem('mockfbuser')")
+        await p2.goto(link); await p2.wait_for_selector('#ask-em'); await p2.fill('#ask-em', 'new@dy.tw'); await p2.click('.pick [data-c=ok]')
+        await p2.wait_for_function("CLOUD.err && CLOUD.err.includes('失效')", timeout=10000)
+        # 另一台裝置開連結 → 要輸入 Email
+        await p2.fill('#ac-email', 'new@dy.tw'); await p2.click('#ac-link'); await p2.wait_for_function("document.getElementById('ac-msg').textContent.includes('已寄出')")
+        link2 = fb.sent[-1][1]
+        c3 = await ctx.browser.new_context(service_workers='block'); await fb.setup(c3); await c3.route('**/pcc-api.openfun.app/**', ctx.mock.handle)
+        p3 = await c3.new_page(); await p3.goto(link2)
+        await p3.wait_for_selector('#ask-em'); await p3.fill('#ask-em', 'new@dy.tw'); await p3.click('.pick [data-c=ok]')
+        await p3.wait_for_function('CLOUD.user', timeout=10000)
+        await c3.close(); await c2.close()
+        check(not errs, '頁面錯誤：' + ' | '.join(errs[:2]))
+    finally:
+        await c.close()
 
 
 # ---------- 執行 ----------
