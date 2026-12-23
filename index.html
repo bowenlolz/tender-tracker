@@ -358,6 +358,9 @@ table.mini td:not(:first-child),table.mini th:not(:first-child){text-align:right
 .stage-sel.st-drop{border-left-color:var(--no)!important;color:var(--muted)}
 .toolbar{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:10px 12px;margin:0 0 10px;display:flex;gap:8px;align-items:center;flex-wrap:wrap;box-shadow:var(--shadow)}
 .toolbar select{width:auto;padding:5px 9px;font-size:13.5px}
+.tm-list{margin:6px 0 0;padding:0;list-style:none}
+.tm-list li{display:flex;align-items:center;gap:8px;padding:8px 0;border-top:1px solid var(--line)}
+.tm-list select{width:auto;padding:4px 8px;font-size:13px}
 .acc-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-top:8px}
 .acc-grid button{display:flex;align-items:center;justify-content:center;gap:6px;border:1px solid var(--line);background:var(--card);color:var(--ink);font:inherit;font-size:13.5px;padding:8px 4px;border-radius:10px;cursor:pointer;white-space:nowrap;min-height:40px}
 .acc-grid button i{width:13px;height:13px;border-radius:50%;background:var(--sw);flex:none;box-shadow:0 0 0 1px rgba(127,127,127,.35)}
@@ -484,6 +487,10 @@ button.ib svg{width:15px;height:15px;flex:none;fill:none;stroke:currentColor;str
       <div class="t">帳號登入・所有裝置同步</div>
       <div id="acct"><p class="m">載入中…</p></div>
     </div>
+    <div class="card" id="team-card">
+      <div class="t">公司共用清單</div>
+      <div id="team"><p class="m">載入中…</p></div>
+    </div>
     <div class="card" id="co-card">
       <div class="t">我的公司</div>
       <p class="m" style="margin:4px 0 10px">標案推薦會用這家公司的歷次投標紀錄，找出最近類似的公開閱覽和招標案。可以隨時換成其他公司。</p>
@@ -576,7 +583,7 @@ button.ib svg{width:15px;height:15px;flex:none;fill:none;stroke:currentColor;str
 const API = 'https://pcc-api.openfun.app';
 const VIEWER = 'https://openfunltd.github.io/pcc-viewer';
 const KEY = 'pcc_standalone_v1';
-const APP_VER = '20261221105245';
+const APP_VER = '20261223122351';
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const num = n => (n == null || n === '') ? '' : Number(n).toLocaleString('en-US');
@@ -1572,6 +1579,7 @@ function render(){
         <div class="t" style="margin-top:6px"><a href="${tenderHash(t.unit_id, t.job_number)}" class="open" data-u="${esc(t.unit_id)}" data-j="${esc(t.job_number)}">${esc(t.title || L.title || t.job_number)}</a></div>
         <div class="m">${esc(t.unit || L.unit)}</div>
         <div class="m">案號 ${esc(t.job_number)}${L.official ? `｜<a href="${safeUrl(L.official)}" target="_blank" rel="noopener">採購網原始公告 ↗</a>` : ''}</div>
+        ${S.teamId && t.by ? `<div class="m" style="font-size:12px">✎ ${esc(who(t.by))}・${esc(fmtTime(t.at))}</div>` : ''}
         ${L.posted || L.deadline ? `<div class="m times">${[L.posted && '公開 ' + esc(fmtRoc(L.posted)), L.deadline && `截止 ${esc(fmtRoc(L.deadline))}${cd ? `<b class="${/明天|今天/.test(cd) ? 'due' : /剩 [1-5] 天/.test(cd) ? 'soon' : ''}">（${cd}）</b>` : ''}`].filter(Boolean).join('｜')}</div>` : ''}
         ${L.fails ? `<div class="m" style="color:var(--amber)">${L.fails > 1 ? '已流標 ' + L.fails + ' 次，' : ''}前次無法決標原因：${esc(L.lastFail)}</div>` : ''}
         <div class="m">${[L.budget && '預算 <span class="money">' + money(L.budget) + '</span>', L.open && '開標 ' + esc(fmtRoc(L.open)), L.award && '決標 <span class="money">' + money(L.award) + '</span>', L.winners?.length && '得標：' + L.winners.map(esc).join('、')].filter(Boolean).join('｜')}</div>
@@ -1670,11 +1678,13 @@ $('#full-refresh').onclick = () => { document.querySelector('nav [data-tab=event
 // 設定頁：帳號、公司以外的區塊預設收起，記住展開狀態
 (function setupFold(){
   const open = S.foldOpen || {};
-  document.querySelectorAll('#backup > .card').forEach((c, i) => {
+  let n = 0;
+  document.querySelectorAll('#backup > .card').forEach(c => {
+    const i = c.id === 'team-card' ? -1 : n++; // 新增的卡片不影響舊卡片的收合記錄
     const t = c.querySelector(':scope > .t'); if (!t) return;
     const key = c.id || 'card' + i;
     c.classList.add('fold');
-    const defOpen = c.id === 'acct-card' || c.id === 'co-card';
+    const defOpen = c.id === 'acct-card' || c.id === 'co-card' || c.id === 'team-card';
     if (!(key in open ? open[key] : defOpen)) c.classList.add('shut');
     t.addEventListener('click', () => { c.classList.toggle('shut'); (S.foldOpen ||= {})[key] = !c.classList.contains('shut'); saveLocal(); });
   });
@@ -2081,7 +2091,7 @@ $('#results').onclick = async e => {
 
 // ---------- 備份 ----------
 const exportData = () => JSON.stringify({ app: 'pcc-tracker', v: 1, company: S.company, companies: S.companies, customPresets: S.customPresets || [], hideDefaultPresets: !!S.hideDefaultPresets, vendors: S.vendors.map(({ id, name, label, note }) => ({ id, name, label, note })),
-  tenders: S.tenders.map(({ unit_id, job_number, title, unit, note, stage, wait_formal, since, formal_found, archived, archiveReason, keep, result }) => ({ unit_id, job_number, title, unit, note, stage, wait_formal, since, formal_found, archived, archiveReason, keep, result })), autoArchive: S.autoArchive || {} });
+  tenders: S.tenders.map(({ unit_id, job_number, title, unit, note, stage, wait_formal, since, formal_found, archived, archiveReason, keep, result, by, at }) => ({ unit_id, job_number, title, unit, note, stage, wait_formal, since, formal_found, archived, archiveReason, keep, result, by, at })), autoArchive: S.autoArchive || {} });
 $('#exp').onclick = async () => { const s = exportData(); $('#io').value = s; try { await navigator.clipboard.writeText(s); toast('已複製，貼到另一台裝置'); } catch(e){ $('#io').select(); toast('請手動複製下面的文字'); } };
 $('#dl').onclick = () => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([exportData()], { type: 'application/json' })); a.download = `標案追蹤備份-${new Date().toISOString().slice(0,10)}.json`; a.click(); };
 $('#file').onchange = async e => { const f = e.target.files[0]; if (f){ $('#io').value = await f.text(); toast('已讀入，按「匯入」或「合併」'); } };
@@ -3253,7 +3263,8 @@ function syncedState(){
   const d = JSON.parse(exportData()), kw = {};
   for (const [k, v] of Object.entries(S.profiles || {})) if (v && ((v.kwOff || []).length || (v.kwExtra || []).length)) kw[k] = { kwOff: v.kwOff || [], kwExtra: v.kwExtra || [] };
   if (S.company?.name) kw[coKey(S.company)] = { kwOff: S.kwOff || [], kwExtra: S.kwExtra || [] };
-  return { company: d.company || { id: '', name: '' }, companies: d.companies || [], customPresets: d.customPresets || [], hideDefaultPresets: !!d.hideDefaultPresets, vendors: d.vendors, tenders: d.tenders, kw, recHidden: S.recHidden || [], recDays: S.recDays || 14, recType: S.recType || '', recSort: S.recSort || '', autoArchive: S.autoArchive || {}, token: S.token || '' };
+  const team = !!S.teamId; // 公司共用清單模式：標案、廠商改由公司清單同步，個人帳號不重複存
+  return { company: d.company || { id: '', name: '' }, companies: d.companies || [], customPresets: d.customPresets || [], hideDefaultPresets: !!d.hideDefaultPresets, vendors: team ? [] : d.vendors, tenders: team ? [] : d.tenders, kw, recHidden: S.recHidden || [], recDays: S.recDays || 14, recType: S.recType || '', recSort: S.recSort || '', autoArchive: team ? {} : S.autoArchive || {}, token: S.token || '' };
 }
 function normSynced(d){ d = cleanLists(Object.assign({}, d || {})); return { company: d.company || { id: '', name: '' }, companies: d.companies || [], customPresets: d.customPresets || [], hideDefaultPresets: !!d.hideDefaultPresets, vendors: d.vendors || [], tenders: d.tenders || [], kw: d.kw || {}, recHidden: d.recHidden || [], recDays: d.recDays || 14, recType: d.recType || '', recSort: d.recSort || '', autoArchive: d.autoArchive || {}, token: d.token || '' }; }
 function mergeSynced(base, add){
@@ -3274,10 +3285,12 @@ function applySynced(d){
   CLOUD.applying = true;
   try {
     const tk = t => t.unit_id + '|' + t.job_number, vk = v => v.id || v.name;
-    const oldT = new Map(S.tenders.map(t => [tk(t), t])), oldV = new Map(S.vendors.map(v => [vk(v), v]));
-    S.tenders = d.tenders.map(t => Object.assign(oldT.get(tk(t)) || {}, { note: undefined, stage: undefined, wait_formal: undefined, formal_found: undefined, archived: undefined, archiveReason: undefined, keep: undefined, result: undefined }, t));
-    S.vendors = d.vendors.map(v => Object.assign(oldV.get(vk(v)) || {}, { label: undefined, note: undefined }, v));
-    if (d.company?.name && coKey(d.company) !== coKey(S.company)){
+    const oldT = new Map(S.tenders.map(t => [tk(t), t])), oldV = new Map(S.vendors.map(v => [vk(v), v])), team = !!S.teamId;
+    if (!team){
+      S.tenders = d.tenders.map(t => Object.assign(oldT.get(tk(t)) || {}, { note: undefined, stage: undefined, wait_formal: undefined, formal_found: undefined, archived: undefined, archiveReason: undefined, keep: undefined, result: undefined, by: undefined, at: undefined }, t));
+      S.vendors = d.vendors.map(v => Object.assign(oldV.get(vk(v)) || {}, { label: undefined, note: undefined }, v));
+    }
+    if (!team && d.company?.name && coKey(d.company) !== coKey(S.company)){
       if (S.company?.name && S.profile) (S.profiles ||= {})[coKey(S.company)] = { profile: S.profile, recs: S.recs, kwOff: S.kwOff, kwExtra: S.kwExtra };
       S.company = { id: d.company.id || '', name: d.company.name };
       const sv = (S.profiles || {})[coKey(S.company)]; S.profile = sv?.profile || null; S.recs = sv?.recs || null;
@@ -3286,7 +3299,7 @@ function applySynced(d){
     S.customPresets = d.customPresets || [];
     S.hideDefaultPresets = !!d.hideDefaultPresets;
     for (const [k, v] of Object.entries(d.kw)){ if ((S.profiles ||= {})[k]) Object.assign(S.profiles[k], v); if (k === coKey(S.company)){ S.kwOff = v.kwOff; S.kwExtra = v.kwExtra; } }
-    S.recHidden = d.recHidden; S.recDays = d.recDays; S.autoArchive = d.autoArchive; S.token = d.token; if ($('#tok')) $('#tok').value = S.token; if (d.recType) S.recType = d.recType; if (d.recSort) S.recSort = d.recSort;
+    S.recHidden = d.recHidden; S.recDays = d.recDays; if (!team) S.autoArchive = d.autoArchive; S.token = d.token; if ($('#tok')) $('#tok').value = S.token; if (d.recType) S.recType = d.recType; if (d.recSort) S.recSort = d.recSort;
     saveLocal(); render(); renderCompany(); renderPresets(); renderCustomPresets(); try { renderRecs(); } catch(e){}
     S.tenders.filter(t => !t.last).forEach(t => trackNow(t.unit_id, t.job_number));
   } finally { CLOUD.applying = false; }
@@ -3341,6 +3354,7 @@ async function reconcile(remoteJson){
   if (CLOUD.user && hashStr(JSON.stringify(syncedState())) !== S.cloudBase) cloudQueue();
 }
 function cloudQueue(){
+  if (S.teamId && typeof teamQueue === 'function') teamQueue();
   if (!CLOUD.user || CLOUD.applying) return;
   clearTimeout(CLOUD.timer);
   CLOUD.timer = setTimeout(async () => {
@@ -3369,11 +3383,13 @@ function cloudErr(e){
 }
 async function onUser(u){
   CLOUD.unsub?.(); CLOUD.unsub = null;
+  if (!u && typeof teamStop === 'function'){ teamStop(); }
   if (u){ try { await loadFirestore(); } catch(e){ CLOUD.err = '雲端元件載入失敗，請確認網路後重新整理'; CLOUD.user = undefined; renderAcct(); return; } }
   CLOUD.user = u || null; renderAcct();
   if (!u) return;
-  if (S.cloudUid !== u.uid){ S.cloudUid = u.uid; S.cloudBase = null; saveLocal(); }
+  if (S.cloudUid !== u.uid){ S.cloudUid = u.uid; S.cloudBase = null; S.teamId = null; S.teamBase = null; saveLocal(); }
   await cloudPull();
+  await teamInit();
   CLOUD.unsub = CLOUD.fb.F.onSnapshot(cloudRef(), snap => {
     if (snap.metadata?.hasPendingWrites || !snap.exists()) return;
     applyCloudRecs(snap.data());
@@ -3383,6 +3399,7 @@ async function onUser(u){
   }, e => { CLOUD.err = cloudErr(e); renderAcct(); });
 }
 function renderAcct(){
+  if (typeof renderTeam === 'function') try { renderTeam(); } catch(e){}
   const el = $('#acct'); if (!el) return;
   if (!FIREBASE_CONFIG){ el.innerHTML = '<p class="m">還沒有啟用。設定好 Firebase 專案後，就能用同一組 Email 在每台裝置登入，自動同步追蹤清單和公司設定。</p>'; return; }
   if (CLOUD.user === undefined){ el.innerHTML = `<p class="m">${esc(CLOUD.err || '連線中…')}</p>`; return; }
@@ -3432,7 +3449,7 @@ function renderAcct(){
     } catch(e){ bad(/invalid-credential|wrong-password/.test(e.code || '') ? '目前的密碼不對' : cloudErr(e)); }
   };
   $('#ac-sync').onclick = () => { CLOUD.err = ''; cloudPull(); };
-  $('#ac-out').onclick = async () => { await CLOUD.fb.Au.signOut(CLOUD.fb.auth); S.cloudBase = null; S.cloudUid = null; saveLocal(); toast('已登出，這台的資料仍保留'); };
+  $('#ac-out').onclick = async () => { teamStop(); await CLOUD.fb.Au.signOut(CLOUD.fb.auth); S.cloudBase = null; S.cloudUid = null; S.teamId = null; S.teamBase = null; TEAM.doc = null; TEAM.role = ''; document.body.classList.remove('ro'); saveLocal(); toast('已登出，這台的資料仍保留'); };
 }
 // Firebase 元件約 680 KB：
 // - 這台沒登入過 → 完全不載入，按「登入」時才載入
@@ -3463,7 +3480,248 @@ async function cloudInit(){
   const go = () => loadFirebase().catch(() => { CLOUD.err = '雲端元件載入失敗，請確認網路後重新整理'; renderAcct(); });
   if ('requestIdleCallback' in window) requestIdleCallback(go, { timeout: 2500 }); else setTimeout(go, 800);
 }
-document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && CLOUD.user) cloudPull(); });
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && CLOUD.user){ cloudPull(); if (S.teamId && CLOUD.fb?.F) teamSync(); } });
+
+// ---------- 公司共用清單（Firestore：teams/{id}） ----------
+// 同一份追蹤標案、歷史標案、觀察廠商與公司設定給全公司；每個人的主題、token、推薦設定仍各自同步
+var TEAM = { doc: null, role: '', unsub: null, busy: false, again: false, timer: null, err: '', synced: null, invite: null, checked: false };
+const ROLE_LABEL = { owner: '管理者', editor: '可編輯', viewer: '只能檢視' };
+const myEmail = () => String(CLOUD.user?.email || '').toLowerCase();
+const inTeam = () => !!(S.teamId && CLOUD.user && CLOUD.fb?.F);
+const teamRO = () => inTeam() && TEAM.role === 'viewer';
+const TEAM_USER_F = ['title', 'note', 'stage', 'wait_formal', 'archived', 'archiveReason', 'keep', 'result'];
+function teamRef(id){ const { F, db } = CLOUD.fb; return F.doc(db, 'teams', id || S.teamId); }
+function who(email){ if (!email) return ''; return TEAM?.doc?.names?.[email] || String(email).split('@')[0]; }
+function teamState(){
+  const d = JSON.parse(exportData());
+  return { company: d.company || { id: '', name: '' }, vendors: d.vendors, tenders: d.tenders, autoArchive: S.autoArchive || {} };
+}
+const clone = o => JSON.parse(JSON.stringify(o ?? null));
+function teamMerge(base, mine, ext){
+  base = clone(base) || {}; mine = clone(mine); ext = clone(ext);
+  const out = mine;
+  for (const k of ['tenders', 'vendors']) out[k] = mergeList(base[k] || [], mine[k] || [], ext[k] || [], ITEM_KEY[k]);
+  for (const k of ['company', 'autoArchive']) if (J(mine[k]) === J(base[k]) && J(ext[k]) !== J(base[k])) out[k] = ext[k];
+  return out;
+}
+// 自己改過的標案記下「誰、什麼時候」
+function stampChanges(){
+  if (!S.teamBase || teamRO()) return;
+  let base; try { base = JSON.parse(S.teamBase); } catch(e){ return; }
+  const B = new Map((base.tenders || []).map(t => [ITEM_KEY.tenders(t), t])), now = new Date().toISOString(), me = myEmail();
+  for (const t of S.tenders){
+    const b = B.get(ITEM_KEY.tenders(t));
+    if (!b || TEAM_USER_F.some(f => J(t[f]) !== J(b[f]))){ if (t.by !== me || !b || J(t.at) === J(b.at)){ t.by = me; t.at = now; } }
+  }
+}
+function applyTeam(d){
+  CLOUD.applying = true;
+  try {
+    const tk = ITEM_KEY.tenders, vk = v => v.id || v.name;
+    const oldT = new Map(S.tenders.map(t => [tk(t), t])), oldV = new Map(S.vendors.map(v => [vk(v), v]));
+    const reset = Object.fromEntries([...TEAM_USER_F, 'formal_found', 'since', 'by', 'at'].map(f => [f, undefined]));
+    S.tenders = (d.tenders || []).map(t => Object.assign(oldT.get(tk(t)) || {}, reset, t));
+    S.vendors = (d.vendors || []).map(v => Object.assign(oldV.get(vk(v)) || {}, { label: undefined, note: undefined }, v));
+    if (d.company?.name && coKey(d.company) !== coKey(S.company)){
+      if (S.company?.name && S.profile) (S.profiles ||= {})[coKey(S.company)] = { profile: S.profile, recs: S.recs, kwOff: S.kwOff, kwExtra: S.kwExtra };
+      S.company = { id: d.company.id || '', name: d.company.name };
+      const sv = (S.profiles || {})[coKey(S.company)]; S.profile = sv?.profile || null; S.recs = sv?.recs || null;
+    }
+    if (d.autoArchive) S.autoArchive = d.autoArchive;
+    saveLocal(); render(); try { renderCompany(); } catch(e){}
+    S.tenders.filter(t => !t.last).forEach(t => trackNow(t.unit_id, t.job_number));
+  } finally { CLOUD.applying = false; }
+}
+function readTeamDoc(x){
+  TEAM.doc = { name: x.name || '公司共用清單', owner: x.owner, roles: x.roles || {}, names: x.names || {}, memberEmails: x.memberEmails || [], updated: x.updated, updatedBy: x.updatedBy || '' };
+  TEAM.role = TEAM.doc.roles[myEmail()] || '';
+  document.body.classList.toggle('ro', TEAM.role === 'viewer');
+}
+function setTeamBase(j){ S.teamBase = j; saveLocal(); TEAM.synced = new Date(); TEAM.err = ''; }
+async function teamSync(remoteJson){
+  if (!inTeam()) return;
+  if (TEAM.busy){ TEAM.again = true; return; }
+  TEAM.busy = true; renderTeam();
+  const { F, db } = CLOUD.fb;
+  try {
+    if (remoteJson == null){
+      const snap = await F.getDoc(teamRef());
+      if (!snap.exists()) return teamGone('公司共用清單已被管理者刪除，目前的清單改存在你自己的帳號。');
+      readTeamDoc(snap.data()); remoteJson = snap.data().data || '';
+    }
+    if (!TEAM.role) return teamGone('你已被移出公司共用清單，目前的清單改存在你自己的帳號。');
+    stampChanges();
+    const local = JSON.stringify(teamState()), base = S.teamBase;
+    if (remoteJson === local){ setTeamBase(local); return; }
+    if (teamRO() || local === base || !base && !remoteJson){
+      if (remoteJson){ applyTeam(JSON.parse(remoteJson)); setTeamBase(JSON.stringify(teamState())); }
+      return;
+    }
+    let out = local;
+    await F.runTransaction(db, async tx => {
+      const snap = await tx.get(teamRef());
+      if (!snap.exists()) throw Object.assign(new Error('team-gone'), { code: 'team-gone' });
+      const cur = snap.data().data || '';
+      out = local;
+      if (cur && cur !== base && cur !== local) out = JSON.stringify(teamMerge(base ? JSON.parse(base) : { tenders: [], vendors: [] }, JSON.parse(local), JSON.parse(cur)));
+      if (out !== cur) tx.update(teamRef(), { data: out, updated: F.serverTimestamp(), updatedBy: myEmail() });
+    });
+    if (out !== local) applyTeam(JSON.parse(out));
+    setTeamBase(JSON.stringify(teamState()));
+  } catch(e){
+    if (e?.code === 'team-gone') teamGone('公司共用清單已被管理者刪除，目前的清單改存在你自己的帳號。');
+    else if (/permission-denied/.test(e?.code || e?.message || '')) await teamCheckAccess();
+    else TEAM.err = cloudErr(e);
+  } finally {
+    TEAM.busy = false; renderTeam();
+    if (TEAM.again){ TEAM.again = false; teamQueue(); }
+  }
+}
+function teamQueue(){
+  if (!inTeam() || CLOUD.applying) return;
+  if (teamRO()){
+    // 只能檢視：本機的修改不會存到公司清單，還原成公司版本
+    if (S.teamBase && JSON.stringify(teamState()) !== S.teamBase){ applyTeam(JSON.parse(S.teamBase)); toast('你在公司共用清單是「只能檢視」，修改不會儲存'); }
+    return;
+  }
+  clearTimeout(TEAM.timer);
+  TEAM.timer = setTimeout(() => { if (JSON.stringify(teamState()) !== S.teamBase) teamSync(); }, 1200);
+}
+async function teamCheckAccess(){
+  try { const snap = await CLOUD.fb.F.getDoc(teamRef()); if (!snap.exists()) return teamGone('公司共用清單已被管理者刪除，目前的清單改存在你自己的帳號。'); readTeamDoc(snap.data()); if (!TEAM.role) teamGone('你已被移出公司共用清單，目前的清單改存在你自己的帳號。'); else TEAM.err = '你的權限不能修改公司清單'; }
+  catch(e){ teamGone('你已被移出公司共用清單，目前的清單改存在你自己的帳號。'); }
+}
+function teamStop(){ TEAM.unsub?.(); TEAM.unsub = null; clearTimeout(TEAM.timer); }
+function teamGone(msg){
+  teamStop(); S.teamId = null; S.teamBase = null; TEAM.doc = null; TEAM.role = ''; document.body.classList.remove('ro');
+  saveLocal(); toast(msg, 8000); renderTeam(); render();
+  cloudQueue(); // 清單改回個人帳號同步
+}
+function teamListen(){
+  teamStop();
+  TEAM.unsub = CLOUD.fb.F.onSnapshot(teamRef(), snap => {
+    if (snap.metadata?.hasPendingWrites) return;
+    if (!snap.exists()) return teamGone('公司共用清單已被管理者刪除，目前的清單改存在你自己的帳號。');
+    readTeamDoc(snap.data()); renderTeam();
+    const j = snap.data().data || '';
+    if (j !== S.teamBase) teamSync(j);
+  }, e => { if (/permission-denied/.test(e?.code || '')) teamCheckAccess(); else { TEAM.err = cloudErr(e); renderTeam(); } });
+}
+// 登入後：找自己被加入的公司清單
+async function teamInit(){
+  if (!CLOUD.user || !CLOUD.fb?.F) return;
+  const { F, db } = CLOUD.fb;
+  try {
+    const q = F.query(F.collection(db, 'teams'), F.where('memberEmails', 'array-contains', myEmail()));
+    const res = await F.getDocs(q), found = res.docs.map(d => ({ id: d.id, ...d.data() }));
+    TEAM.checked = true;
+    if (S.teamId){
+      const mine = found.find(t => t.id === S.teamId);
+      if (!mine) return teamGone('你已不在公司共用清單裡，目前的清單改存在你自己的帳號。');
+      readTeamDoc(mine); await teamSync(mine.data || ''); teamListen();
+    } else {
+      TEAM.invite = found[0] || null;
+      if (TEAM.invite) offerJoin(TEAM.invite);
+    }
+  } catch(e){ TEAM.err = /permission-denied/.test(e?.code || '') ? '雲端資料庫還沒開放公司共用清單（請管理者更新 Firestore 規則）' : cloudErr(e); }
+  renderTeam();
+}
+function askChoice(title, msg, buttons){
+  return new Promise(done => {
+    const wrap = document.createElement('div'); wrap.className = 'pick-wrap';
+    wrap.innerHTML = `<div class="pick" role="dialog" aria-modal="true" aria-label="${esc(title)}"><div class="t">${esc(title)}</div><div class="m" style="margin:4px 0 14px;line-height:1.6">${msg}</div>
+      <div class="pick-btns" style="grid-template-columns:1fr">${buttons.map((b, i) => `<button class="b ${i ? 'g' : ''}" data-c="${b[0]}">${esc(b[1])}</button>`).join('')}</div></div>`;
+    const close = v => { wrap.remove(); done(v); };
+    wrap.addEventListener('click', e => { const b = e.target.closest('[data-c]'); if (b) close(b.dataset.c); });
+    document.body.appendChild(wrap); wrap.querySelector('[data-c]').focus();
+  });
+}
+async function offerJoin(t){
+  if (TEAM.asking) return; TEAM.asking = true;
+  const role = (t.roles || {})[myEmail()] || 'viewer', n = S.tenders.length + S.vendors.length;
+  const canMerge = role !== 'viewer' && n > 0;
+  const c = await askChoice('加入公司共用清單', `你已被加入「<b>${esc(t.name || '公司共用清單')}</b>」（權限：${ROLE_LABEL[role] || role}）。加入後，追蹤標案、歷史標案和觀察廠商會和同事共用。${n ? `<br>你目前自己有 ${S.tenders.length} 件標案、${S.vendors.length} 家廠商。` : ''}`,
+    [canMerge ? ['merge', '加入，並把我的清單併進去'] : null, ['join', canMerge ? '加入，只用公司的清單（我的清單另存備份）' : '加入'], ['later', '稍後再說']].filter(Boolean));
+  TEAM.asking = false;
+  if (c === 'merge' || c === 'join') await teamJoin(t, c === 'merge');
+}
+async function teamJoin(t, merge){
+  const { F } = CLOUD.fb;
+  try {
+    if (!merge && (S.tenders.length || S.vendors.length)) await F.setDoc(cloudRef(), { beforeTeam: exportData(), beforeTeamAt: F.serverTimestamp() }, { merge: true });
+    readTeamDoc(t);
+    S.teamId = t.id; TEAM.invite = null;
+    const remote = t.data ? JSON.parse(t.data) : { tenders: [], vendors: [] };
+    if (merge){ S.teamBase = JSON.stringify({ company: remote.company || { id: '', name: '' }, vendors: [], tenders: [], autoArchive: remote.autoArchive || {} }); saveLocal(); await teamSync(t.data || ''); }
+    else { applyTeam(remote); setTeamBase(JSON.stringify(teamState())); }
+    teamListen(); cloudQueue();
+    toast(`已加入「${TEAM.doc.name}」`);
+  } catch(e){ TEAM.err = cloudErr(e); }
+  renderTeam();
+}
+async function teamCreate(name){
+  const { F, db } = CLOUD.fb, me = myEmail();
+  const data = JSON.stringify(teamState());
+  const ref = await F.addDoc(F.collection(db, 'teams'), { name, owner: CLOUD.user.uid, roles: { [me]: 'owner' }, names: { [me]: '' }, memberEmails: [me], data, updated: F.serverTimestamp(), updatedBy: me });
+  S.teamId = ref.id; setTeamBase(data);
+  readTeamDoc({ name, owner: CLOUD.user.uid, roles: { [me]: 'owner' }, names: { [me]: '' }, memberEmails: [me] });
+  teamListen(); cloudQueue(); renderTeam();
+}
+async function teamSetMembers(roles, names){
+  const { F } = CLOUD.fb;
+  await F.updateDoc(teamRef(), { roles, names, memberEmails: Object.keys(roles), updated: F.serverTimestamp(), updatedBy: myEmail() });
+}
+function renderTeam(){
+  const el = $('#team'); if (!el) return;
+  if (!CLOUD.user){ el.innerHTML = '<p class="m" style="margin:0">先在上面登入帳號，才能使用公司共用清單。</p>'; return; }
+  const err = TEAM.err ? `<p class="m" style="color:var(--no);margin:6px 0">${esc(TEAM.err)}</p>` : '';
+  if (!S.teamId){
+    el.innerHTML = `${err}<p class="m" style="margin:0 0 10px">建立後，全公司共用同一份追蹤標案、歷史標案和觀察廠商；誰改了什麼會記下來。主題、token、推薦設定仍是每個人自己的。</p>
+      ${TEAM.invite ? `<div style="margin-bottom:10px;padding:10px 12px;border-radius:10px;background:var(--hl-bg);border:1px solid var(--hl-line);color:var(--hl-ink)">你已被加入「${esc(TEAM.invite.name || '公司共用清單')}」　<button class="b s" id="tm-accept">加入</button></div>` : ''}
+      <div class="row"><input id="tm-name" placeholder="清單名稱，例如：${esc(S.company?.name || '得意營造')}" value="${esc(S.company?.name || '')}" style="flex:1"><button class="b" id="tm-create">建立</button></div>`;
+    $('#tm-accept') && ($('#tm-accept').onclick = () => offerJoin(TEAM.invite));
+    $('#tm-create').onclick = async () => {
+      const name = $('#tm-name').value.trim() || S.company?.name || '公司共用清單';
+      const c = await askChoice('建立公司共用清單', `建立「<b>${esc(name)}</b>」後，你目前的 ${S.tenders.length} 件標案和 ${S.vendors.length} 家廠商會成為公司清單的內容，你是管理者，可以再加入同事。`, [['ok', '建立'], ['no', '取消']]);
+      if (c !== 'ok') return;
+      try { TEAM.err = ''; await teamCreate(name); toast('已建立公司共用清單，到下方加入同事'); } catch(e){ TEAM.err = /permission-denied/.test(e?.code || '') ? '雲端資料庫還沒開放公司共用清單：請先到 Firebase 更新 Firestore 規則（說明在 README）' : cloudErr(e); renderTeam(); }
+    };
+    return;
+  }
+  const d = TEAM.doc || { name: '公司共用清單', roles: {}, names: {} }, owner = TEAM.role === 'owner';
+  const st = TEAM.busy ? '同步中…' : TEAM.synced ? `已同步・${fmtTime(TEAM.synced.toISOString())}` : '連線中…';
+  const members = Object.entries(d.roles).sort((a, b) => (a[1] === 'owner' ? -1 : 0) - (b[1] === 'owner' ? -1 : 0) || a[0].localeCompare(b[0]));
+  el.innerHTML = `${err}<p style="margin:2px 0 2px"><b>${esc(d.name)}</b>　<span class="tag">${ROLE_LABEL[TEAM.role] || '—'}</span></p>
+    <p class="m" style="margin:0 0 10px">${st}${d.updatedBy ? `・最後由 ${esc(who(d.updatedBy))} 更新` : ''}</p>
+    <div class="sec">成員 ${members.length} 人</div>
+    <ul class="list tm-list">${members.map(([e, r]) => `<li><div style="flex:1;min-width:0"><b>${esc(d.names[e] || e.split('@')[0])}</b>${e === myEmail() ? '（我）' : ''}<div class="m" style="overflow:hidden;text-overflow:ellipsis">${esc(e)}</div></div>
+      ${owner && r !== 'owner' ? `<select data-tm-role="${esc(e)}" aria-label="權限"><option value="editor"${r === 'editor' ? ' selected' : ''}>可編輯</option><option value="viewer"${r === 'viewer' ? ' selected' : ''}>只能檢視</option></select><button class="b g s" data-tm-del="${esc(e)}" aria-label="移除 ${esc(e)}">移除</button>` : `<span class="m">${ROLE_LABEL[r] || r}</span>`}</li>`).join('')}</ul>
+    ${owner ? `<div class="sec" style="margin-top:12px">加入同事</div>
+      <p class="m" style="margin:0 0 8px">先在 Firebase 幫同事建立帳號（Authentication → Add user），再把同一個 Email 加到這裡。同事登入後會看到加入邀請。</p>
+      <input id="tm-email" type="email" placeholder="同事的 Email" autocapitalize="off" inputmode="email">
+      <div class="row" style="margin-top:8px"><input id="tm-who" placeholder="顯示名稱（例如：王小明）" style="flex:1"><select id="tm-role"><option value="editor">可編輯</option><option value="viewer">只能檢視</option></select><button class="b" id="tm-add">加入</button></div>
+      <div class="row" style="margin-top:14px"><span class="sp"></span><button class="b g s danger" id="tm-drop">解散公司清單</button></div>`
+    : `<p class="m" style="margin:10px 0 0">要退出或更改權限，請找管理者。</p>`}`;
+  if (!owner) return;
+  const save2 = async (roles, names, okMsg) => { try { TEAM.err = ''; await teamSetMembers(roles, names); toast(okMsg); } catch(e){ TEAM.err = cloudErr(e); renderTeam(); } };
+  $('#tm-add').onclick = () => {
+    const e = $('#tm-email').value.trim().toLowerCase(), n = $('#tm-who').value.trim(), r = $('#tm-role').value;
+    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(e)) return toast('Email 格式不對');
+    if (d.roles[e] === 'owner') return toast('這是管理者帳號');
+    save2({ ...d.roles, [e]: r }, { ...d.names, [e]: n || d.names[e] || '' }, `已加入 ${n || e}，對方登入後就會看到`);
+  };
+  el.querySelectorAll('[data-tm-role]').forEach(s => s.onchange = () => save2({ ...d.roles, [s.dataset.tmRole]: s.value }, d.names, '已更改權限'));
+  el.querySelectorAll('[data-tm-del]').forEach(b => b.onclick = async () => {
+    const e = b.dataset.tmDel;
+    if (await askChoice('移除成員', `確定要把 <b>${esc(d.names[e] || e)}</b> 移出公司清單嗎？對方的裝置會保留目前清單的副本。`, [['ok', '移除'], ['no', '取消']]) !== 'ok') return;
+    const roles = { ...d.roles }, names = { ...d.names }; delete roles[e]; delete names[e];
+    save2(roles, names, '已移除');
+  });
+  $('#tm-drop').onclick = async () => {
+    if (await askChoice('解散公司清單', '解散後，所有成員（包括你）的裝置都會保留一份目前清單的副本，但之後不再互相同步。<b>這個動作不能復原。</b>', [['ok', '確定解散'], ['no', '取消']]) !== 'ok') return;
+    try { const id = S.teamId; teamStop(); await CLOUD.fb.F.deleteDoc(teamRef(id)); teamGone('已解散公司共用清單，清單改存在你自己的帳號。'); } catch(e){ TEAM.err = cloudErr(e); renderTeam(); }
+  };
+}
 
 // ---------- 個人化設定：深色模式、日期格式、自訂常見機關 ----------
 const darkMQ = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)');

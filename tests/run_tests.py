@@ -465,6 +465,61 @@ async def export_progress_layout(ctx):
     ctx.no_errors()
 
 
+@test
+async def team_shared_list(ctx):
+    """公司共用清單：建立、加入成員、合併、同步、同時修改、只能檢視、移除、解散（用假的 Firebase）"""
+    from fake_firebase import FakeFirebase
+    fb = FakeFirebase({'a@dy.tw': ('pw123456', 'uA'), 'b@dy.tw': ('pw123456', 'uB'), 'c@dy.tw': ('pw123456', 'uC')})
+    pages, errs = {}, []
+
+    async def login(email, tenders):
+        c = await ctx.browser.new_context(viewport={'width': 1000, 'height': 900}, service_workers='block')
+        await fb.setup(c); await c.route('**/pcc-api.openfun.app/**', ctx.mock.handle)
+        p = await c.new_page(); p.on('pageerror', lambda e: errs.append(f'{email}: {e}'))
+        await p.goto(ctx.base + '/index.html')
+        await p.evaluate("s=>localStorage.setItem('pcc_standalone_v1',s)", json.dumps(base_seed(tenders=tenders))); await p.reload()
+        await p.wait_for_function('typeof S==="object"'); await p.click('nav [data-tab=backup]')
+        await p.fill('#ac-email', email); await p.fill('#ac-pw', 'pw123456'); await p.click('#ac-in')
+        await p.wait_for_function('CLOUD.user && CLOUD.fb && CLOUD.fb.F && TEAM.checked', timeout=15000)
+        pages[email] = c
+        return p
+    lst = "S.tenders.map(t=>t.job_number+':'+(t.stage||'')+':'+(t.note||'')).sort().join(' ')"
+    try:
+        A = await login('a@dy.tw', [tracked('A1'), tracked('A2')])
+        await A.fill('#tm-name', '得意營造'); await A.click('#tm-create'); await A.click('.pick [data-c=ok]')
+        await A.wait_for_function("TEAM.role==='owner'")
+        for e, r in [('b@dy.tw', 'editor'), ('c@dy.tw', 'viewer')]:
+            await A.fill('#tm-email', e); await A.select_option('#tm-role', r); await A.click('#tm-add')
+            await A.wait_for_function(f"TEAM.doc.memberEmails.includes('{e}')")
+        B = await login('b@dy.tw', [tracked('B1')])
+        await B.click('.pick [data-c=merge]')
+        await A.wait_for_function('S.tenders.length===3', timeout=10000)
+        await B.evaluate("S.tenders.find(t=>t.job_number==='A1').stage='bid'; save()")
+        await A.wait_for_function("S.tenders.find(t=>t.job_number==='A1').stage==='bid'", timeout=10000)
+        check(await A.evaluate("S.tenders.find(t=>t.job_number==='A1').by") == 'b@dy.tw', '應記錄是誰修改')
+        await asyncio.gather(A.evaluate("S.tenders.find(t=>t.job_number==='A2').note='甲'; save()"), B.evaluate("S.tenders.find(t=>t.job_number==='B1').note='乙'; save()"))
+        await A.wait_for_function("S.tenders.find(t=>t.job_number==='B1').note==='乙'", timeout=10000)
+        await B.wait_for_function("S.tenders.find(t=>t.job_number==='A2').note==='甲'", timeout=10000)
+        check(await A.evaluate(lst) == await B.evaluate(lst), '兩人同時修改後內容應一致')
+        C = await login('c@dy.tw', [])
+        await C.click('.pick [data-c=join]'); await C.wait_for_function('S.tenders.length===3', timeout=10000)
+        v = fb.db['teams/t1']['v']
+        await C.evaluate("S.tenders[0].note='不該存'; save()"); await asyncio.sleep(2)
+        check('不該存' not in fb.db['teams/t1']['d']['data'], f'只能檢視的成員不應能修改（版本 {v}→{fb.db["teams/t1"]["v"]}, 最後修改 {fb.db["teams/t1"]["d"].get("updatedBy")}）')
+        check('不該存' not in await C.evaluate(lst), f'只能檢視的成員畫面應還原：{await C.evaluate(lst)}')
+        check(await B.evaluate("CLOUD.fb.F.updateDoc(teamRef(),{roles:{'b@dy.tw':'owner'}}).then(()=>'ok').catch(e=>e.code)") == 'permission-denied', '可編輯成員不應能改權限')
+        check(json.loads(fb.db['users/uB']['d']['data'])['tenders'] == [], '加入公司清單後，個人帳號不應重複存標案')
+        await A.click('[data-tm-del="c@dy.tw"]'); await A.click('.pick [data-c=ok]')
+        await C.wait_for_function('!S.teamId', timeout=10000)
+        check(await C.evaluate('S.tenders.length') == 3, '被移除的成員應保留一份清單')
+        await A.click('#tm-drop'); await A.click('.pick [data-c=ok]')
+        await B.wait_for_function('!S.teamId', timeout=10000)
+        check(not errs, '頁面錯誤：' + ' | '.join(errs[:2]))
+    finally:
+        for c in pages.values():
+            await c.close()
+
+
 # ---------- 執行 ----------
 async def main():
     only = sys.argv[1:]

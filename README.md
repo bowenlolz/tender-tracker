@@ -35,3 +35,52 @@
 pip install playwright && python -m playwright install chromium
 python tests/run_tests.py
 ```
+
+## 公司共用清單
+
+全公司共用同一份追蹤標案、歷史標案、觀察廠商與公司設定；主題、token、推薦設定仍是每個人自己的。
+
+- 權限：**管理者**（建立清單、加人、改權限、解散）、**可編輯**、**只能檢視**
+- 每件標案會記錄最後是誰、什麼時候修改（卡片上的「✎ 王小明・12/23 10:20」）
+- 兩個人同時修改不同標案，或同一件的不同欄位，會自動合併，不會互相蓋掉
+- 加入時可以選擇把自己原本的清單併進公司清單；不併入的話會先在個人帳號另存備份
+- 被移除或清單解散時，裝置上會保留一份當時清單的副本
+
+### 使用步驟（管理者）
+
+1. Firebase 主控台 → Firestore Database → 規則，換成下面的規則並「發布」
+2. Firebase 主控台 → Authentication → Users → Add user，替每位同事建立 Email 帳號
+3. 網站「設定 → 公司共用清單」→ 建立，再輸入同事的 Email、名稱和權限
+4. 同事登入後會跳出加入邀請
+
+### Firestore 規則
+
+```
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // 個人帳號：只有本人能讀寫
+    match /users/{uid} {
+      allow read, delete: if request.auth != null && request.auth.uid == uid;
+      allow create, update: if request.auth != null && request.auth.uid == uid
+        && (!('data' in request.resource.data) || (request.resource.data.data is string && request.resource.data.data.size() < 500000));
+    }
+    // 公司共用清單：成員才能讀；管理者管成員；可編輯的人只能改清單內容
+    match /teams/{teamId} {
+      function me() { return request.auth.token.email.lower(); }
+      function roleIn(d) { return d.roles.get(me(), ''); }
+      allow read: if request.auth != null && me() in resource.data.memberEmails;
+      allow create: if request.auth != null
+        && request.resource.data.owner == request.auth.uid
+        && roleIn(request.resource.data) == 'owner'
+        && me() in request.resource.data.memberEmails
+        && request.resource.data.data is string && request.resource.data.data.size() < 900000;
+      allow update: if request.auth != null
+        && request.resource.data.data is string && request.resource.data.data.size() < 900000
+        && ((roleIn(resource.data) == 'owner' && roleIn(request.resource.data) == 'owner' && request.resource.data.owner == resource.data.owner)
+          || (roleIn(resource.data) == 'editor' && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['data', 'updated', 'updatedBy'])));
+      allow delete: if request.auth != null && roleIn(resource.data) == 'owner';
+    }
+  }
+}
+```
