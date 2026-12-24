@@ -65,7 +65,7 @@ def brief_award(j, title, budget, award, bidders, date=20251001):
         else:
             li += 1; role = f'決標品項:第1品項:未得標廠商{li}:未得標廠商'
         name_key[name] = [f'投標廠商:投標廠商{i}:廠商名稱', role]
-    return {'date': date, 'filename': j + 'A', 'job_number': j, 'unit_id': '1.1', 'award_amount': award, 'budget_amount': budget,
+    return {'date': date, 'filename': j + 'A', 'job_number': j, 'unit_id': '1.1', 'unit_name': '測試自來水處', 'award_amount': award, 'budget_amount': budget,
             'brief': {'type': '決標公告', 'title': title, 'companies': {'ids': ids, 'names': names, 'id_key': id_key, 'name_key': name_key}}}
 
 
@@ -73,7 +73,7 @@ class Mock:
     """模擬 pcc-api。mode: ok / limited（429 沒有 CORS 標頭）/ down"""
 
     def __init__(self, tenders=None, unit_awards=None):
-        self.mode = 'ok'; self.calls = []; self.tenders = tenders or {}; self.unit_awards = unit_awards or []
+        self.mode = 'ok'; self.calls = []; self.tenders = tenders or {}; self.unit_awards = unit_awards or []; self.company_recs = []
 
     async def handle(self, route):
         r = route.request; u = r.url
@@ -94,6 +94,8 @@ class Mock:
             return await self.json(route, {'records': self.tenders.get(j, []), 'unit_name': '測試自來水處'})
         if '/api/listbyunit' in u:
             return await self.json(route, {'page': 1, 'limit': 1000, 'total': len(self.unit_awards), 'total_page': 1, 'records': self.unit_awards})
+        if '/api/searchbycompany' in u and self.company_recs:
+            return await self.json(route, {'records': self.company_recs, 'total_records': len(self.company_recs), 'total_pages': 1})
         return await self.json(route, {'records': [], 'total_records': 0})
 
     async def json(self, route, obj):
@@ -609,6 +611,83 @@ async def delete_saved_company(ctx):
     check(got == [f'{ME[0]},{OT2[0]}', False, ME[0]], f'刪除後的清單不對：{got}')
     await p.reload(); await p.wait_for_function('typeof S==="object"')
     check(await p.evaluate("S.companies.length") == 2, '刪除應該被保存')
+    ctx.no_errors()
+
+
+ROC_JS = "ms=>{const x=new Date(ms+8*36e5);const p=n=>String(n).padStart(2,'0');return `${x.getUTCFullYear()-1911}/${p(x.getUTCMonth()+1)}/${p(x.getUTCDate())} ${p(x.getUTCHours())}:${p(x.getUTCMinutes())}`}"
+
+
+@test
+async def reminders_on_home_and_notifications(ctx):
+    p = await ctx.start(base_seed())
+    await p.evaluate("""roc=>{const R=eval(roc), now=Date.now(), mk=(j,t,L,st='prep')=>({unit_id:'1.1',job_number:j,title:t,stage:st,seen:[],last:Object.assign({status:'公開招標公告',timeline:[{date:20261201,type:'公開招標公告'}]},L)});
+      S.tenders=[mk('A','明天截標案',{deadline:R(now+20*36e5)}), mk('B','三天後截標案',{deadline:R(now+60*36e5)}), mk('C','今天開標案',{deadline:R(now-30*36e5),open:R(now+2*36e5)},'bid'),
+                 mk('D','已放棄案',{deadline:R(now+10*36e5)},'drop'), mk('E','押標金待退案',{status:'決標公告',award:9000000},'bid')];
+      S.tenders[4].dep={st:'paid',amt:500000,paid:'2026-12-01'}; S.tenders[4].archived=new Date().toISOString(); S.tenders[4].result='lost'; save(); render();}""", ROC_JS)
+    txt = (await p.text_content('#overview .rmd')).replace('\n', ' ')
+    check('明天截標案' in txt and '今天開標案' in txt and '押標金待退案' in txt, f'首頁提醒缺項目：{txt}')
+    check('已放棄案' not in txt and '三天後截標案' not in txt, f'放棄、3 天後的案子不該在今日提醒：{txt}')
+    items = await p.evaluate("reminderItems().map(x=>x.k+':'+x.t.job_number).join(',')")
+    check('d3:B' in items and 'd1:A' in items and 'open:C' in items and 'refund:E' in items, f'提醒項目不對：{items}')
+    # 系統通知：只通知一次；關掉「開標當天」就不通知開標
+    await p.evaluate("""()=>{window.__n=[]; S.notifyEnabled=true; S.remind={d3:true,d1:true,open:false};
+      Object.defineProperty(window,'Notification',{value:{permission:'granted'},configurable:true});
+      Object.defineProperty(navigator,'serviceWorker',{value:{getRegistration:async()=>({active:1,showNotification:async(t,o)=>window.__n.push(t+'|'+o.body)})}, configurable:true});}""")
+    await p.evaluate('notifyUpdates([])')
+    n1 = await p.evaluate('window.__n')
+    check(len(n1) == 1 and '2 件' in n1[0] and '明天截標案' in n1[0] and '今天開標案' not in n1[0], f'通知內容不對：{n1}')
+    await p.evaluate('notifyUpdates([])')
+    check(len(await p.evaluate('window.__n')) == 1, '同一個時間點不該重複通知')
+    ctx.no_errors()
+
+
+@test
+async def deposit_tracking(ctx):
+    recs = open_recs('A'); recs[0]['detail']['領投開標:押標金額度'] = '新臺幣557萬7,500元'
+    ctx.mock.tenders = {'A': recs}
+    seed = base_seed(tenders=[tracked('A', stage='prep'), tracked('B', stage='bid', archived='2026-12-01T00:00:00Z', status='決標公告')])
+    seed['tenders'][1]['last']['award'] = 1000; seed['tenders'][1]['result'] = 'lost'
+    p = await ctx.start(seed)
+    await p.evaluate("openTender('1.1','A')")
+    await p.wait_for_selector('#dep-card')
+    ph = await p.get_attribute('#dep-amt', 'placeholder')
+    check('5,577,500' in ph, f'押標金應帶入公告金額：{ph}')
+    await p.fill('#dep-amt', '557.75萬'); await p.press('#dep-amt', 'Tab')
+    await p.select_option('#dep-st', 'paid')
+    dep = await p.evaluate("S.tenders[0].dep")
+    check(dep.get('amt') == 5577500 and dep.get('st') == 'paid' and dep.get('paid'), f'押標金沒存好：{dep}')
+    await p.evaluate("closeSheet()")
+    await p.evaluate("S.tenders[1].dep={st:'paid',amt:300000}; save(); render()")
+    await p.click('nav [data-tab=tenders]'); await p.click('#t-view [data-tv=dep]')
+    txt = (await p.text_content('#tenders')).replace('\n', ' ')
+    check('可申請退還' in txt and '已繳未退' in txt, f'押標金頁缺彙總：{txt[:200]}')
+    check(await p.locator('#tenders [data-dep-st]').count() == 2, '押標金頁應列 2 件')
+    await p.select_option('#tenders [data-dep-st][data-ti="1"]', 'back')
+    check(await p.evaluate("S.tenders[1].dep.st") == 'back' and await p.evaluate("!!S.tenders[1].dep.back"), '改成已退還應記下退還日')
+    check('dep' in await p.evaluate("Object.keys(JSON.parse(exportData()).tenders[0]).join()"), '備份與共用清單要包含押標金')
+    ctx.no_errors()
+
+
+@test
+async def rivals_analysis(ctx):
+    ctx.mock.company_recs = [
+        brief_award('R1', '甲管線工程', 10000000, 9000000, [(OT[0], OT[1], True), (ME[0], ME[1], False)], 20260301),
+        brief_award('R2', '乙管線工程', 8000000, 7000000, [(ME[0], ME[1], True), (OT[0], OT[1], False), (OT2[0], OT2[1], False)], 20260501),
+        brief_award('R3', '丙管線工程', 6000000, 5100000, [(OT[0], OT[1], True), (ME[0], ME[1], False)], 20260701),
+    ]
+    p = await ctx.start(base_seed())
+    await p.click('nav [data-tab=vendors]')
+    await p.click('#rv-run')
+    await p.wait_for_selector('#rv-card .rv-row', timeout=20000)
+    rows = await p.eval_on_selector_all('#rv-card .rv-row', 'r=>r.map(x=>x.textContent.replace(/\\s+/g," "))')
+    check(OT[1] in rows[0] and '交手 3 次' in rows[0] and '對方得標 2' in rows[0] and '我們得標 1' in rows[0], f'第一名對手資料不對：{rows[0]}')
+    check('87.5%' in rows[0], f'對方得標決標比（中位數）應為 87.5%：{rows[0]}')
+    check(len(rows) == 2 and ME[1] not in ' '.join(rows), f'不該把自己列為對手：{rows}')
+    check('常投：測試自來水處 3' in rows[0], f'應列出常投機關：{rows[0]}')
+    await p.click(f'#rv-card [data-rv-track="{OT[0]}"]')
+    check(await p.evaluate(f"S.vendors.some(v=>v.id==='{OT[0]}')"), '按追蹤應加入追蹤廠商')
+    await p.reload(); await p.wait_for_function('typeof S==="object"')
+    check(await p.evaluate("S.rivals.list.length") == 2, '分析結果應保存')
     ctx.no_errors()
 
 

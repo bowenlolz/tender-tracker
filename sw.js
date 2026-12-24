@@ -1,5 +1,5 @@
 // 標案追蹤：僅快取本站範圍內的靜態檔案；API 和 Firebase 直接連線。
-const CACHE = 'tt-cache-v3';
+const CACHE = 'tt-cache-v4';
 const ASSETS = ['./index.html', './jsqr.min.js', './qrcode.min.js', './manifest.webmanifest', './icon-192.png', './icon-512.png', './apple-touch-icon.png'];
 const scope = new URL(self.registration.scope);
 const page = new URL('./index.html', scope).href;
@@ -50,8 +50,9 @@ self.addEventListener('notificationclick', e => {
   e.notification.close();
   e.waitUntil((async () => {
     const clients = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+    const path = e.notification.data && e.notification.data.url, url = path ? new URL(path, scope.href).href : scope.href;
     const existing = clients.find(c => c.url.startsWith(scope.href));
-    if (existing) { await existing.focus(); return; }
-    await self.clients.openWindow(scope.href);
+    if (existing) { await existing.focus(); if (path) existing.postMessage({ open: url }); return; }
+    await self.clients.openWindow(url);
   })());
 });
