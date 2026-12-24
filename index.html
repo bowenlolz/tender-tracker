@@ -340,6 +340,16 @@ label.ck-row input{width:18px;height:18px;margin:0;flex:none}
 /* ---- 移到歷史時選結果 ---- */
 .pick-wrap{position:fixed;inset:0;z-index:60;background:rgba(15,23,42,.45);display:flex;align-items:center;justify-content:center;padding:16px}
 .pick{background:var(--card);color:var(--ink);border-radius:16px;padding:18px;width:min(380px,100%);box-shadow:0 12px 40px rgba(0,0,0,.25)}
+.exp-dlg{width:min(560px,100%);max-height:calc(100vh - 32px);display:flex;flex-direction:column}
+.exp-sorts{margin:0 0 8px;flex-wrap:wrap}
+.exp-list{list-style:none;margin:0;padding:0;overflow:auto;flex:1;min-height:0;border-top:1px solid var(--line)}
+.exp-list li{display:flex;align-items:center;gap:8px;padding:8px 2px;border-bottom:1px solid var(--line)}
+.exp-list li.off .exp-t,.exp-list li.off .exp-n{opacity:.45}
+.exp-n{width:22px;text-align:right;font-variant-numeric:tabular-nums;color:var(--muted);font-size:13px;flex:none}
+.exp-t{flex:1;min-width:0}.exp-t b{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:14px}
+.exp-t .m{font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.exp-mv{display:flex;gap:4px;flex:none}.exp-mv .b{min-width:36px;min-height:34px;padding:4px 0}
+.exp-ck{flex:none;display:flex}.exp-ck input{width:20px;height:20px}
 .pick-btns{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
 .pick-btns .b{min-height:46px}
 select.res-sel{width:auto;padding:3px 8px;font-size:12.5px;border-radius:8px}
@@ -583,7 +593,7 @@ button.ib svg{width:15px;height:15px;flex:none;fill:none;stroke:currentColor;str
 const API = 'https://pcc-api.openfun.app';
 const VIEWER = 'https://openfunltd.github.io/pcc-viewer';
 const KEY = 'pcc_standalone_v1';
-const APP_VER = '20261223124825';
+const APP_VER = '20261224223701';
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const num = n => (n == null || n === '') ? '' : Number(n).toLocaleString('en-US');
@@ -853,8 +863,58 @@ function xlsxBlob(rows, sheetName){
     ['xl/worksheets/sheet1.xml', sheet],
   ]);
 }
-async function exportProgress(kind){
-  const list = sortedActive();
+// 匯出前先讓使用者調整標案的左右順序、勾選要匯出的標案（順序會記住）
+const EXP_SORTS = [
+  ['deadline', '截止日', t => { const d = rocToDate(t.last?.deadline || t.last?.info?.deadline); return d ? d.getTime() : Infinity; }],
+  ['posted', '公告日（新→舊）', t => -(+(t.last?.timeline?.[0]?.date || 0) || 0)],
+  ['budget', '預算（大→小）', t => -(t.last?.budget || 0)],
+  ['agency', '機關', t => (t.last?.info?.agency || t.unit || t.last?.unit || '') + '\u0000' + (t.last?.title || t.title || '')],
+  ['added', '加入順序', t => S.tenders.indexOf(t)],
+];
+function exportList(){
+  const all = S.tenders.filter(t => !t.archived), key = ITEM_KEY.tenders;
+  const order = S.exportOrder || [], pos = new Map(order.map((k, i) => [k, i]));
+  const base = sortedActive().concat(all.filter(t => !sortedActive().includes(t)));
+  // 記住的順序在前；新加入的標案照標案頁目前的排序接在後面
+  return base.map((t, i) => ({ t, k: key(t), i })).sort((a, b) => (pos.has(a.k) ? pos.get(a.k) : 1e6 + a.i) - (pos.has(b.k) ? pos.get(b.k) : 1e6 + b.i)).map(o => o.t);
+}
+function exportDialog(kind){
+  let list = exportList();
+  if (!list.length) return toast('目前沒有追蹤中的標案');
+  const skip = new Set(S.exportSkip || []), key = ITEM_KEY.tenders;
+  const wrap = document.createElement('div'); wrap.className = 'pick-wrap';
+  const draw = () => {
+    const n = list.filter(t => !skip.has(key(t))).length;
+    wrap.innerHTML = `<div class="pick exp-dlg" role="dialog" aria-modal="true" aria-label="匯出標案進度">
+      <div class="t">匯出標案進度（${kind === 'xlsx' ? 'Excel' : 'CSV'}）</div>
+      <div class="m" style="margin:2px 0 8px">由上到下＝Excel 由左到右。可用快速排序，或用 ↑↓ 微調；取消勾選的不匯出。</div>
+      <div class="chips exp-sorts">${EXP_SORTS.map(([k, l]) => `<button data-es="${k}">${l}</button>`).join('')}</div>
+      <ol class="exp-list">${list.map((t, i) => { const L = t.last || {}, I = L.info || {}, off = skip.has(key(t)); return `<li class="${off ? 'off' : ''}">
+        <label class="exp-ck"><input type="checkbox" data-ek="${i}"${off ? '' : ' checked'} aria-label="匯出這件"></label>
+        <span class="exp-n">${i + 1}</span>
+        <div class="exp-t"><b>${esc(L.title || t.title || t.job_number)}</b><div class="m">${esc(I.agency || t.unit || L.unit || '')}${L.deadline || I.deadline ? `・截止 ${esc(fmtRoc(L.deadline || I.deadline))}` : ''}</div></div>
+        <span class="exp-mv"><button class="b g s" data-up="${i}" aria-label="上移"${i ? '' : ' disabled'}>↑</button><button class="b g s" data-dn="${i}" aria-label="下移"${i < list.length - 1 ? '' : ' disabled'}>↓</button></span></li>`; }).join('')}</ol>
+      <div class="row" style="margin-top:12px"><button class="b" data-exp-go>匯出 ${n} 件</button><span class="sp"></span><button class="b g" data-cancel>取消</button></div></div>`;
+  };
+  const remember = () => { S.exportOrder = list.map(key); S.exportSkip = [...skip].filter(k => list.some(t => key(t) === k)); saveLocal(); };
+  wrap.addEventListener('click', async e => {
+    const b = e.target.closest('button,input'); if (!b) { if (e.target === wrap) wrap.remove(); return; }
+    if (b.dataset.es){ const f = EXP_SORTS.find(x => x[0] === b.dataset.es)[2]; list = list.map((t, i) => [t, i]).sort((a, c) => { const x = f(a[0]), y = f(c[0]); return x < y ? -1 : x > y ? 1 : a[1] - c[1]; }).map(x => x[0]); draw(); return; }
+    if (b.dataset.up){ const i = +b.dataset.up; [list[i - 1], list[i]] = [list[i], list[i - 1]]; draw(); wrap.querySelector(`[data-up="${i - 1}"]`)?.focus(); return; }
+    if (b.dataset.dn){ const i = +b.dataset.dn; [list[i + 1], list[i]] = [list[i], list[i + 1]]; draw(); wrap.querySelector(`[data-dn="${i + 1}"]`)?.focus(); return; }
+    if (b.dataset.ek != null){ const k = key(list[+b.dataset.ek]); b.checked ? skip.delete(k) : skip.add(k); draw(); return; }
+    if (b.hasAttribute('data-cancel')){ remember(); wrap.remove(); return; }
+    if (b.hasAttribute('data-exp-go')){
+      const sel = list.filter(t => !skip.has(key(t)));
+      if (!sel.length) return toast('至少要勾選一件');
+      remember(); wrap.remove(); exportProgress(kind, sel);
+    }
+  });
+  wrap.addEventListener('keydown', e => { if (e.key === 'Escape') wrap.remove(); });
+  draw(); document.body.appendChild(wrap); wrap.querySelector('[data-exp-go]').focus();
+}
+async function exportProgress(kind, chosen){
+  const list = chosen || sortedActive();
   if (!list.length) return toast('目前沒有追蹤中的標案');
   const fail = await fillInfo(list);
   const rows = progressTable(list), day = new Date().toISOString().slice(0, 10);
@@ -1651,7 +1711,7 @@ document.addEventListener('click', e => {
     return;
   }
   const ex = e.target.closest('[data-exp]');
-  if (ex){ ex.closest('details')?.removeAttribute('open'); exportProgress(ex.dataset.exp); return; }
+  if (ex){ ex.closest('details')?.removeAttribute('open'); exportDialog(ex.dataset.exp); return; }
   if (e.target.id === 't-csv'){
     e.target.closest('details')?.removeAttribute('open');
     const headers = ['備標階段', '狀態', '標案名稱', '機關', '案號', '公開日', '截止投標', '開標時間', '預算金額', '決標金額', '得標廠商', '備註', '連結'];

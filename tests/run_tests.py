@@ -567,6 +567,36 @@ async def email_link_login(ctx):
         await c.close()
 
 
+@test
+async def export_order_dialog(ctx):
+    """匯出前調整標案左右順序：快速排序、上下移、取消勾選，並記住順序"""
+    ten = [dict(tracked(j), title=f'{j} 工程', last={'status': '公開招標公告', 'budget': b, 'deadline': d, 'timeline': [], 'winners': [], 'info': {'v': 99}})
+           for j, b, d in [('A', 3e6, '115/12/30 17:00'), ('B', 9e6, '115/12/26 17:00'), ('C', 5e6, '116/01/05 17:00')]]
+    p = await ctx.start(base_seed(tenders=ten))
+    await p.evaluate("S.tenders.forEach(t=>t.last.info.v=INFO_V)")
+    await p.click('nav [data-tab=tenders]')
+    order = lambda: p.eval_on_selector_all('.exp-list li .exp-t b', 'x=>x.map(e=>e.textContent[0]).join("")')
+    await p.click('details.exp>summary'); await p.click('[data-exp=xlsx]')
+    check(await order() == 'ABC', f'預設應照標案頁順序：{await order()}')
+    await p.click('[data-es=budget]'); check(await order() == 'BCA', f'預算排序錯誤：{await order()}')
+    await p.click('[data-es=deadline]'); check(await order() == 'BAC', f'截止日排序錯誤：{await order()}')
+    await p.click('[data-dn="0"]'); check(await order() == 'ABC', f'下移錯誤：{await order()}')
+    await p.click('[data-up="2"]'); check(await order() == 'ACB', f'上移錯誤：{await order()}')
+    await p.click('[data-ek="1"]')  # 不匯出 C
+    async with p.expect_download() as dl:
+        await p.click('[data-exp-go]')
+    path = await (await dl.value).path()
+    import zipfile, re
+    xml = zipfile.ZipFile(path).read('xl/worksheets/sheet1.xml').decode()
+    row1 = re.search(r'<row r="1".*?</row>', xml).group(0)
+    names = re.findall(r'<t xml:space="preserve">([^<]*)</t>', row1)
+    check(names == ['標案案號', 'A', 'B'], f'Excel 欄位順序應為 A、B（C 不匯出）：{names}')
+    await p.click('details.exp>summary'); await p.click('[data-exp=xlsx]')
+    check(await order() == 'ACB', '再次開啟應記住上次的順序')
+    check(await p.eval_on_selector('[data-ek="1"]', 'e=>e.checked') is False, '應記住不匯出的標案')
+    ctx.no_errors()
+
+
 # ---------- 執行 ----------
 async def main():
     only = sys.argv[1:]
