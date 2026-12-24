@@ -436,7 +436,7 @@ async def accent_theme_switch(ctx):
     await p.click('nav [data-tab=backup]')
     if await p.evaluate("document.getElementById('pref-card').classList.contains('shut')"):
         await p.click('#pref-card > .t')
-    for ac in ['orange', 'navy', 'warm', 'graphite', 'forest', 'wine', 'contrast', 'teal']:
+    for ac in ['orange', 'navy', 'warm', 'graphite', 'forest', 'wine', 'contrast', 'soft', 'teal']:
         await p.click(f'#accent-seg [data-ac={ac}]')
         check(await p.evaluate('document.documentElement.dataset.accent') == ac, f'主題色沒有切換成 {ac}')
     await p.click('#accent-seg [data-ac=orange]'); await p.reload(); await p.wait_for_timeout(300)
