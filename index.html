@@ -19,7 +19,7 @@
     document.documentElement.dataset.accent = acc;
     var dark = pref === 'dark' || (pref === 'auto' && window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
     document.documentElement.dataset.theme = dark ? 'dark' : 'light';
-    var m = document.getElementById('meta-theme'); if (m) m.content = ({ orange: dark ? '#131416' : '#232528', contrast: '#000000', soft: dark ? '#2A2E35' : '#E0E5EC', navy: dark ? '#0d1320' : '#13254f', warm: dark ? '#1d1915' : '#4a3624', graphite: dark ? '#111214' : '#16171a', forest: dark ? '#0f1412' : '#16382a', wine: dark ? '#151113' : '#4a1426' })[acc] || (dark ? '#0f172a' : '#1e293b');
+    var m = document.getElementById('meta-theme'); if (m) m.content = ({ orange: dark ? '#131416' : '#232528', contrast: '#000000', m3: dark ? '#211F26' : '#F3EDF7', soft: dark ? '#2A2E35' : '#E0E5EC', navy: dark ? '#0d1320' : '#13254f', warm: dark ? '#1d1915' : '#4a3624', graphite: dark ? '#111214' : '#16171a', forest: dark ? '#0f1412' : '#16382a', wine: dark ? '#151113' : '#4a1426' })[acc] || (dark ? '#0f172a' : '#1e293b');
   } catch(e){}
 })();
 </script>
@@ -188,6 +188,68 @@ html[data-accent="soft"] .ov{gap:16px}
   html[data-accent="soft"] nav button.on{box-shadow:none;background:none}
   html[data-accent="soft"] nav button.on .ic{background:var(--bg);box-shadow:var(--sh-in-sm)}
   html[data-accent="soft"] .card{border-radius:22px}
+}
+
+/* ---------- 主題：Material You（Material Design 3）：色調表面、膠囊按鈕、導覽列的選中指示 ---------- */
+html[data-accent="m3"]{
+  --bg:#FEF7FF; --bg-top:#FEF7FF; --card:#F7F2FA; --ink:#1D1B20; --muted:#49454F; --line:#CAC4D0;
+  --primary:#6750A4; --primary-soft:#EADDFF; --on-primary:#FFFFFF; --brand:#1D1B20;
+  --accent:#7D5260; --accent-soft:#FFD8E4; --hot-bg:#7D5260; --hot-ink:#FFFFFF;
+  --nav-bg:#F3EDF7; --sheet-top:#F7F2FA; --input-bg:#FEF7FF; --seg-on:#E8DEF8; --nav-on-bg:#E8DEF8; --nav-on-ink:#1D192B;
+  --hl-bg:#FFF4E0; --hl-line:#E8C27A; --hl-ink:#7A4A00; --urgent-bg:#FFE0B2;
+  --toast-bg:#322F35; --toast-ink:#F5EFF7; --slate-soft:#ECE6F0; --slate-ink:#49454F;
+  --no:#B3261E; --no-soft:#F9DEDC; --ok:#146C2E; --ok-soft:#D7F0DD;
+  --shadow:0 1px 2px rgba(0,0,0,.18),0 1px 3px 1px rgba(0,0,0,.08); --radius:16px;
+}
+html[data-accent="m3"][data-theme="dark"]{
+  --bg:#141218; --bg-top:#141218; --card:#211F26; --ink:#E6E0E9; --muted:#CAC4D0; --line:#49454F;
+  --primary:#D0BCFF; --primary-soft:#4F378B; --on-primary:#381E72; --brand:#E6E0E9;
+  --accent:#EFB8C8; --accent-soft:#633B48; --hot-bg:#EFB8C8; --hot-ink:#492532;
+  --nav-bg:#211F26; --sheet-top:#211F26; --input-bg:#141218; --seg-on:#4A4458; --nav-on-bg:#4A4458; --nav-on-ink:#E8DEF8;
+  --hl-bg:#3A3020; --hl-line:#8A6A2E; --hl-ink:#FFD08A; --urgent-bg:#4A3A20;
+  --toast-bg:#E6E0E9; --toast-ink:#322F35; --slate-soft:#2B2930; --slate-ink:#E6E0E9;
+  --no:#F2B8B5; --no-soft:#601410; --ok:#8FD9A0; --ok-soft:#1E3A26;
+  --shadow:none;
+}
+html[data-accent="m3"] body{background:var(--bg)}
+html[data-accent="m3"] .card,html[data-accent="m3"] .ov-t{border:0;background:var(--card);border-radius:16px}
+html[data-accent="m3"] .card.new{box-shadow:inset 4px 0 0 var(--primary),var(--shadow)}
+html[data-accent="m3"] .pick{border-radius:28px;background:var(--card)}
+html[data-accent="m3"] .kpi div,html[data-accent="m3"] .stat{border:0;background:var(--slate-soft);border-radius:12px}
+html[data-accent="m3"] button.b,html[data-accent="m3"] label.b{border:0;border-radius:999px;padding:9px 20px;font-weight:500;letter-spacing:.01em}
+html[data-accent="m3"] button.b:hover{box-shadow:0 1px 2px rgba(0,0,0,.3),0 1px 3px 1px rgba(0,0,0,.15)}
+html[data-accent="m3"] button.g,html[data-accent="m3"] label.g,html[data-accent="m3"] details.exp>summary{background:transparent;color:var(--primary);border:1px solid var(--line);border-radius:999px}
+html[data-accent="m3"] button.g:hover,html[data-accent="m3"] label.g:hover,html[data-accent="m3"] details.exp>summary:hover{background:var(--primary-soft);border-color:var(--line);color:var(--primary)}
+html[data-accent="m3"] details.more>summary{border-radius:999px}
+html[data-accent="m3"] details.more .menu{border:0;border-radius:12px;background:var(--card);box-shadow:0 2px 6px 2px rgba(0,0,0,.15),0 1px 2px rgba(0,0,0,.3)}
+html[data-accent="m3"] input,html[data-accent="m3"] select,html[data-accent="m3"] textarea{border:1px solid #79747E;border-radius:4px;background:var(--input-bg)}
+html[data-accent="m3"][data-theme="dark"] input,html[data-accent="m3"][data-theme="dark"] select,html[data-accent="m3"][data-theme="dark"] textarea{border-color:#938F99}
+html[data-accent="m3"] input:focus,html[data-accent="m3"] select:focus,html[data-accent="m3"] textarea:focus{outline:0;border-color:var(--primary);box-shadow:inset 0 0 0 1px var(--primary)}
+html[data-accent="m3"] .note{border:0;border-bottom:1px solid var(--line);border-radius:0;box-shadow:none}
+html[data-accent="m3"] .chips button,html[data-accent="m3"] .acc-grid button,html[data-accent="m3"] .co-chip{border:1px solid var(--line);border-radius:8px;background:transparent;color:var(--ink);padding:5px 12px}
+html[data-accent="m3"] .co-chip{padding:0}
+html[data-accent="m3"] .acc-grid button{padding:8px 4px;min-width:0;border-radius:8px}
+html[data-accent="m3"] button.b.s,html[data-accent="m3"] label.b.s{padding:5px 14px}
+html[data-accent="m3"] .chips button.cur,html[data-accent="m3"] .acc-grid button.on{background:var(--seg-on);border-color:var(--seg-on);color:var(--nav-on-ink);font-weight:600}
+html[data-accent="m3"] .chips button.cur::before{content:'✓ '}
+html[data-accent="m3"] .seg{background:transparent;border:1px solid #79747E;border-radius:999px;padding:0;gap:0;overflow:hidden}
+html[data-accent="m3"] .seg button{border-radius:0;border-right:1px solid #79747E;padding:8px 10px}
+html[data-accent="m3"] .seg button:last-child{border-right:0}
+html[data-accent="m3"] .seg button.on{background:var(--seg-on);color:var(--nav-on-ink);box-shadow:none}
+html[data-accent="m3"] .seg button.on::before{content:'✓ '}
+html[data-accent="m3"] nav{background:var(--nav-bg);border-bottom:0}
+html[data-accent="m3"] nav button.on{background:var(--nav-on-bg);color:var(--nav-on-ink);font-weight:600}
+html[data-accent="m3"] .sheet .box{background:var(--bg);border-radius:28px 28px 0 0}
+html[data-accent="m3"] .sheet .top{background:var(--sheet-top);border-bottom:0}
+html[data-accent="m3"] .sheet .x{background:transparent;color:var(--muted)}
+html[data-accent="m3"] .tag{border-radius:8px}
+html[data-accent="m3"] h1::after{background:var(--primary)}
+@media (min-width:760px){ html[data-accent="m3"] .grid{gap:12px} }
+@media (max-width:600px){
+  html[data-accent="m3"] nav{background:var(--nav-bg);border-top:0}
+  html[data-accent="m3"] nav button.on{background:none;color:var(--ink)}
+  html[data-accent="m3"] nav button.on .ic{background:var(--nav-on-bg);color:var(--nav-on-ink);stroke-width:2}
+  html[data-accent="m3"] nav button .ic{width:64px;height:32px;padding:4px 20px;border-radius:16px}
 }
 html[data-accent="orange"] h1::after{background:var(--primary)}
 html[data-accent="contrast"] .card{border-width:1.5px}
@@ -628,6 +690,7 @@ button.ib svg{width:15px;height:15px;flex:none;fill:none;stroke:currentColor;str
         <button data-ac="warm"><i style="--sw:#8a5a2b"></i>牛皮紙</button>
         <button data-ac="graphite"><i style="--sw:#2b2e33"></i>石墨灰</button>
         <button data-ac="contrast"><i style="--sw:linear-gradient(90deg,#000 50%,#fff 50%)"></i>高對比</button>
+        <button data-ac="m3"><i style="--sw:linear-gradient(135deg,#6750A4 50%,#EADDFF 50%)"></i>Material</button>
         <button data-ac="soft"><i style="--sw:radial-gradient(circle at 35% 35%,#fff 0 18%,#E0E5EC 19% 55%,#6C63FF 56%)"></i>柔和立體</button>
       </div>
       <div class="row" style="margin-top:10px;justify-content:space-between">
@@ -681,7 +744,7 @@ button.ib svg{width:15px;height:15px;flex:none;fill:none;stroke:currentColor;str
 const API = 'https://pcc-api.openfun.app';
 const VIEWER = 'https://openfunltd.github.io/pcc-viewer';
 const KEY = 'pcc_standalone_v1';
-const APP_VER = '20261225000918';
+const APP_VER = '20261225002154';
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const num = n => (n == null || n === '') ? '' : Number(n).toLocaleString('en-US');
@@ -3941,7 +4004,7 @@ function applyTheme(pref){
   const acc = S.accent || 'teal';
   document.documentElement.dataset.theme = dark ? 'dark' : 'light';
   document.documentElement.dataset.accent = acc;
-  const meta = $('#meta-theme'); if (meta) meta.content = ({ orange: dark ? '#131416' : '#232528', contrast: '#000000', soft: dark ? '#2A2E35' : '#E0E5EC', navy: dark ? '#0d1320' : '#13254f', warm: dark ? '#1d1915' : '#4a3624', graphite: dark ? '#111214' : '#16171a', forest: dark ? '#0f1412' : '#16382a', wine: dark ? '#151113' : '#4a1426' })[acc] || (dark ? '#0f172a' : '#1e293b');
+  const meta = $('#meta-theme'); if (meta) meta.content = ({ orange: dark ? '#131416' : '#232528', contrast: '#000000', m3: dark ? '#211F26' : '#F3EDF7', soft: dark ? '#2A2E35' : '#E0E5EC', navy: dark ? '#0d1320' : '#13254f', warm: dark ? '#1d1915' : '#4a3624', graphite: dark ? '#111214' : '#16171a', forest: dark ? '#0f1412' : '#16382a', wine: dark ? '#151113' : '#4a1426' })[acc] || (dark ? '#0f172a' : '#1e293b');
   document.querySelectorAll('#theme-seg button').forEach(b => b.classList.toggle('on', b.dataset.th === mode));
   document.querySelectorAll('#accent-seg button').forEach(b => b.classList.toggle('on', b.dataset.ac === acc));
 }
