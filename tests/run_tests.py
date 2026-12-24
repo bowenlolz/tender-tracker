@@ -597,6 +597,21 @@ async def export_order_dialog(ctx):
     ctx.no_errors()
 
 
+@test
+async def delete_saved_company(ctx):
+    p = await ctx.start(base_seed(company={'id': ME[0], 'name': ME[1]}, companies=[{'id': ME[0], 'name': ME[1]}, {'id': OT[0], 'name': OT[1]}, {'id': OT2[0], 'name': OT2[1]}],
+                                  profiles={OT[0]: {'profile': {'x': 1}, 'kwOff': ['a']}}))
+    await p.click('nav [data-tab=backup]')
+    await p.evaluate("document.getElementById('co-card').classList.remove('shut')")
+    check(await p.locator('#co-recent [data-co-del]').count() == 2, '應列出 2 家可刪除的公司')
+    await p.click(f'[data-co-del="{OT[0]}"]'); await p.click('.pick [data-c=ok]')
+    got = await p.evaluate("[S.companies.map(c=>c.id).join(), !!(S.profiles||{})['%s'], S.company.id]" % OT[0])
+    check(got == [f'{ME[0]},{OT2[0]}', False, ME[0]], f'刪除後的清單不對：{got}')
+    await p.reload(); await p.wait_for_function('typeof S==="object"')
+    check(await p.evaluate("S.companies.length") == 2, '刪除應該被保存')
+    ctx.no_errors()
+
+
 # ---------- 執行 ----------
 async def main():
     only = sys.argv[1:]

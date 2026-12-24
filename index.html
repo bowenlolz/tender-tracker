@@ -368,6 +368,11 @@ table.mini td:not(:first-child),table.mini th:not(:first-child){text-align:right
 .stage-sel.st-drop{border-left-color:var(--no)!important;color:var(--muted)}
 .toolbar{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:10px 12px;margin:0 0 10px;display:flex;gap:8px;align-items:center;flex-wrap:wrap;box-shadow:var(--shadow)}
 .toolbar select{width:auto;padding:5px 9px;font-size:13.5px}
+.co-chips{gap:6px}
+.co-chip{display:inline-flex;align-items:stretch;border:1px solid var(--line);border-radius:999px;overflow:hidden;background:var(--card)}
+.co-chip>button{border:0!important;border-radius:0!important;margin:0!important;background:transparent}
+.co-chip>.co-del{padding:0 11px;color:var(--muted);border-left:1px solid var(--line)!important;font-size:13px;min-width:34px}
+.co-chip>.co-del:hover{color:var(--no);background:var(--no-soft)}
 .tm-list{margin:6px 0 0;padding:0;list-style:none}
 .tm-list li{display:flex;align-items:center;gap:8px;padding:8px 0;border-top:1px solid var(--line)}
 .tm-list select{width:auto;padding:4px 8px;font-size:13px}
@@ -593,7 +598,7 @@ button.ib svg{width:15px;height:15px;flex:none;fill:none;stroke:currentColor;str
 const API = 'https://pcc-api.openfun.app';
 const VIEWER = 'https://openfunltd.github.io/pcc-viewer';
 const KEY = 'pcc_standalone_v1';
-const APP_VER = '20261224223701';
+const APP_VER = '20261224235356';
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const num = n => (n == null || n === '') ? '' : Number(n).toLocaleString('en-US');
@@ -3158,7 +3163,7 @@ function renderCompany(){
   $('#co-id').value = S.company?.id || ''; $('#co-name').value = S.company?.name || '';
   $('#co-cur').textContent = S.company?.name ? `目前：${S.company.name}` : '尚未設定';
   const others = (S.companies || []).filter(c => coKey(c) !== coKey(S.company));
-  $('#co-recent').innerHTML = others.length ? `<div class="m" style="margin-top:12px">切換到之前用過的公司：</div><div class="chips">${others.map(c => `<button data-co="${esc(coKey(c))}">${esc(c.name)}${c.id ? ` <small class="m">${esc(c.id)}</small>` : ''}</button>`).join('')}</div>` : '';
+  $('#co-recent').innerHTML = others.length ? `<div class="m" style="margin-top:12px">切換到之前用過的公司（按 ✕ 刪除）：</div><div class="chips co-chips">${others.map(c => `<span class="co-chip"><button data-co="${esc(coKey(c))}">${esc(c.name)}${c.id ? ` <small class="m">${esc(c.id)}</small>` : ''}</button><button class="co-del" data-co-del="${esc(coKey(c))}" aria-label="刪除 ${esc(c.name)}" title="刪除">✕</button></span>`).join('')}</div>` : '';
 }
 async function findCompanyById(){
   const id = $('#co-id').value.trim(), msg = $('#co-msg');
@@ -3195,7 +3200,16 @@ $('#co-save').onclick = () => {
   document.querySelector('nav [data-tab=events]').click(); document.querySelector('#evseg [data-ev=rec]').click();
   if (changed || !S.recs) runRecs();
 };
-$('#co-recent').addEventListener('click', e => {
+$('#co-recent').addEventListener('click', async e => {
+  const d = e.target.closest('[data-co-del]');
+  if (d){
+    const k = d.dataset.coDel, c = (S.companies || []).find(x => coKey(x) === k); if (!c) return;
+    if (await askChoice('刪除儲存的公司', `要從清單刪除「<b>${esc(c.name)}</b>」${c.id ? `（${esc(c.id)}）` : ''}嗎？這家公司的推薦分析結果和關鍵字設定也會一起刪除。`, [['ok', '刪除'], ['no', '取消']]) !== 'ok') return;
+    S.companies = (S.companies || []).filter(x => coKey(x) !== k);
+    if (S.profiles) delete S.profiles[k];
+    save(); renderCompany(); toast('已刪除 ' + c.name);
+    return;
+  }
   const b = e.target.closest('[data-co]'); if (!b) return;
   const c = (S.companies || []).find(x => coKey(x) === b.dataset.co); if (!c) return;
   useCompany(c); toast('已切換到 ' + c.name);
