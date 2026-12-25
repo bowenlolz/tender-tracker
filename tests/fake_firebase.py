@@ -49,9 +49,11 @@ class FakeFirebase:
 
     # ---- 權限規則（與 README 的 Firestore 規則相同邏輯） ----
     def allowed(self, op, path, auth, old, new):
+        coll, _, _id = path.partition('/')
+        if coll == 'shares' and op == 'read':
+            return True  # 唯讀分享：知道代號就能讀（真正規則：get 允許、list 不允許）
         if not auth:
             return False
-        coll, _, _id = path.partition('/')
         email = auth['email'].lower()
         if coll == 'users':
             return _id == auth['uid'] and (new is None or 'data' not in new or (isinstance(new['data'], str) and len(new['data']) < 500000))
@@ -72,6 +74,17 @@ class FakeFirebase:
                 return False
             if op == 'delete':
                 return role(old) == 'owner'
+        if coll == 'shares':
+            def team_role(t):
+                d = (self.db.get('teams/' + t) or {}).get('d') or {}
+                return d.get('roles', {}).get(email, '')
+            if op == 'create':
+                return new.get('uid') == auth['uid'] and isinstance(new.get('data'), str) and (not new.get('team') or team_role(new['team']) in ('owner', 'editor'))
+            if op == 'update':
+                return isinstance(new.get('data'), str) and new.get('uid') == old.get('uid') and new.get('team', '') == old.get('team', '') and \
+                    (old.get('uid') == auth['uid'] or (old.get('team') and team_role(old['team']) in ('owner', 'editor')))
+            if op == 'delete':
+                return old.get('uid') == auth['uid'] or (old.get('team') and team_role(old['team']) == 'owner')
         return False
 
     async def reply(self, route, obj, status=200):

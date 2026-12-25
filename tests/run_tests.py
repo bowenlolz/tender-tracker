@@ -507,6 +507,15 @@ async def team_shared_list(ctx):
         await asyncio.gather(A.evaluate("setDep(S.tenders.find(t=>t.job_number==='A1'),{st:'paid',amt:300000}); save()"), B.evaluate("S.tenders.find(t=>t.job_number==='A1').note='同案備註'; save()"))
         await A.wait_for_function("S.tenders.find(t=>t.job_number==='A1').note==='同案備註'", timeout=10000)
         await B.wait_for_function("(S.tenders.find(t=>t.job_number==='A1').dep||{}).amt===300000", timeout=10000)
+        # 唯讀分享：管理者建立，可編輯的成員改了清單也會更新分享內容
+        await A.evaluate("shareCreate()"); await A.wait_for_function("!!(S.share&&S.shareHash)", timeout=10000)
+        sid = await A.evaluate("S.share.id")
+        await B.wait_for_function(f"S.share&&S.share.id==='{sid}'", timeout=10000)
+        await B.evaluate("S.tenders.find(t=>t.job_number==='A2').stage='bid'; save()")
+        for _ in range(60):
+            if fb.db.get('shares/' + sid, {}).get('d', {}).get('updatedBy') == 'b@dy.tw': break
+            await asyncio.sleep(0.25)
+        check(fb.db.get('shares/' + sid, {}).get('d', {}).get('updatedBy') == 'b@dy.tw', '可編輯成員修改後，分享內容應自動更新')
         C = await login('c@dy.tw', [])
         await C.click('.pick [data-c=join]'); await C.wait_for_function('S.tenders.length===3', timeout=10000)
         v = fb.db['teams/t1']['v']
@@ -734,6 +743,65 @@ async def deposit_bad_data_is_cleaned(ctx):
     check(await p.evaluate("S.tenders[2].dep.amt") == 1000, '看不懂的金額不應覆蓋原本的金額')
     check('看不懂' in (await p.text_content('#toast') or ''), '應提示金額格式')
     ctx.no_errors()
+
+
+
+@test
+async def share_link_read_only(ctx):
+    """唯讀分享連結：建立、不用登入就能看、勾選內容、自動更新、換新連結、停止"""
+    from fake_firebase import FakeFirebase
+    fb = FakeFirebase({'a@dy.tw': ('pw123456', 'uA')})
+    errs = []
+    c = await ctx.browser.new_context(viewport={'width': 1000, 'height': 900}, service_workers='block')
+    await fb.setup(c); await c.route('**/pcc-api.openfun.app/**', ctx.mock.handle)
+    A = await c.new_page(); A.on('pageerror', lambda e: errs.append(f'A: {e}'))
+    await A.goto(ctx.base + '/index.html')
+    seed = base_seed(tenders=[dict(tracked('A1', stage='prep'), title='員林配水管線工程', note='內部備註不外流'), dict(tracked('A2', archived='2026-12-01T00:00:00Z'), title='已結案工程')])
+    seed['tenders'][0]['last'].update({'deadline': '115/12/31 17:00', 'budget': 30000000, 'status': '公開招標公告'})
+    await A.evaluate("s=>localStorage.setItem('pcc_standalone_v1',s)", json.dumps(seed)); await A.reload()
+    await A.wait_for_function('typeof S==="object"'); await A.click('nav [data-tab=backup]')
+    check('登入' in await A.text_content('#share'), '未登入時應提示先登入')
+    await A.click('#ac-pwd summary'); await A.fill('#ac-email', 'a@dy.tw'); await A.fill('#ac-pw', 'pw123456'); await A.click('#ac-in')
+    await A.wait_for_function('CLOUD.user && TEAM.checked', timeout=15000)
+    await A.click('#share-card > .t') if await A.locator('#share-card.shut').count() else None
+    await A.click('#sh-create'); await A.wait_for_function('!!(S.share && S.shareHash)', timeout=10000)
+    sid = await A.evaluate('S.share.id')
+    check(len(sid) == 16, '分享代號應夠長、猜不到')
+    data = fb.db['shares/' + sid]['d']['data']
+    check('員林配水管線工程' in data and '內部備註不外流' not in data and '已結案工程' not in data, '預設不應包含備註與歷史標案')
+    url = await A.input_value('#sh-url')
+    check(url.endswith('/share.html#' + sid), f'分享網址不對：{url}')
+    # 不登入的人打開
+    v = await ctx.browser.new_context(viewport={'width': 390, 'height': 800}, service_workers='block')
+    await fb.setup(v); V = await v.new_page(); V.on('pageerror', lambda e: errs.append(f'V: {e}'))
+    await V.goto(ctx.base + '/share.html#' + sid); await V.wait_for_selector('.card')
+    txt = await V.text_content('main')
+    check('員林配水管線工程' in txt and '備標中' in txt and '3,000 萬元' in txt, f'唯讀頁內容不對：{txt[:200]}')
+    check(await V.evaluate('localStorage.length') == 0, '唯讀頁不應寫入看的人的瀏覽器資料')
+    check(await V.evaluate("document.documentElement.scrollWidth - innerWidth") <= 1, '手機寬度不應橫向捲動')
+    # 沒登入的人不能改
+    r = await V.evaluate(f"fetch('http://mock.fb/doc/shares/{sid}',{{method:'PUT',body:JSON.stringify({{d:{{data:'x',uid:'hack'}}}})}}).then(r=>r.json())")
+    check(r.get('error') == 'permission-denied', '沒登入的人不應能改分享內容')
+    # 勾選備註、修改階段 → 自動更新
+    await A.check('#sh-o-note'); await A.evaluate("S.tenders[0].stage='bid'; save()")
+    for _ in range(60):
+        d = fb.db['shares/' + sid]['d']['data']
+        if '內部備註不外流' in d and '已投標' in d: break
+        await asyncio.sleep(0.25)
+    await V.reload(); await V.wait_for_selector('.card')
+    txt = await V.text_content('main')
+    check('內部備註不外流' in txt and '已投標' in txt, f'勾選備註、改階段後唯讀頁應更新：{txt[:200]}')
+    # 換新連結：舊的失效
+    await A.click('#sh-renew'); await A.wait_for_function(f"S.share.id!=='{sid}' && !!S.shareHash", timeout=10000)
+    sid2 = await A.evaluate('S.share.id')
+    check(('shares/' + sid) not in fb.db and ('shares/' + sid2) in fb.db, '換新連結後舊連結應刪除')
+    await V.reload(); await V.wait_for_selector('.empty')
+    check('停止' in await V.text_content('main'), '舊連結應顯示已停止')
+    # 停止分享
+    await A.click('#sh-stop'); await A.click('#sh-stop'); await A.wait_for_function('!S.share', timeout=10000)
+    check(('shares/' + sid2) not in fb.db, '停止分享應刪除雲端內容')
+    check(not errs, '頁面錯誤：' + '；'.join(errs))
+    await v.close(); await c.close()
 
 
 # ---------- 執行 ----------

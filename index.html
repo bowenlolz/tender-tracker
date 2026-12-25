@@ -613,6 +613,10 @@ button.ib svg{width:15px;height:15px;flex:none;fill:none;stroke:currentColor;str
       <div class="t">公司共用清單</div>
       <div id="team"><p class="m">載入中…</p></div>
     </div>
+    <div class="card" id="share-card">
+      <div class="t">唯讀分享連結</div>
+      <div id="share"><p class="m">載入中…</p></div>
+    </div>
     <div class="card" id="co-card">
       <div class="t">我的公司</div>
       <p class="m" style="margin:4px 0 10px">標案推薦會用這家公司的歷次投標紀錄，找出最近類似的公開閱覽和招標案。可以隨時換成其他公司。</p>
@@ -713,7 +717,7 @@ button.ib svg{width:15px;height:15px;flex:none;fill:none;stroke:currentColor;str
 const API = 'https://pcc-api.openfun.app';
 const VIEWER = 'https://openfunltd.github.io/pcc-viewer';
 const KEY = 'pcc_standalone_v1';
-const APP_VER = '20261225133451';
+const APP_VER = '20261225145707';
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const num = n => (n == null || n === '') ? '' : Number(n).toLocaleString('en-US');
@@ -2030,7 +2034,7 @@ $('#full-refresh').onclick = () => { document.querySelector('nav [data-tab=event
   const open = S.foldOpen || {};
   let n = 0;
   document.querySelectorAll('#backup > .card').forEach(c => {
-    const i = c.id === 'team-card' ? -1 : n++; // 新增的卡片不影響舊卡片的收合記錄
+    const i = c.id === 'team-card' || c.id === 'share-card' ? -1 : n++; // 新增的卡片不影響舊卡片的收合記錄
     const t = c.querySelector(':scope > .t'); if (!t) return;
     const key = c.id || 'card' + i;
     c.classList.add('fold');
@@ -3737,6 +3741,7 @@ async function reconcile(remoteJson){
   if (CLOUD.user && hashStr(JSON.stringify(syncedState())) !== S.cloudBase) cloudQueue();
 }
 function cloudQueue(){
+  if (typeof shareQueue === 'function') shareQueue();
   if (S.teamId && typeof teamQueue === 'function') teamQueue();
   if (!CLOUD.user || CLOUD.applying) return;
   clearTimeout(CLOUD.timer);
@@ -3928,14 +3933,14 @@ function teamRef(id){ const { F, db } = CLOUD.fb; return F.doc(db, 'teams', id |
 function who(email){ if (!email) return ''; return TEAM?.doc?.names?.[email] || String(email).split('@')[0]; }
 function teamState(){
   const d = JSON.parse(exportData());
-  return { company: d.company || { id: '', name: '' }, vendors: d.vendors, tenders: d.tenders, autoArchive: S.autoArchive || {} };
+  return { company: d.company || { id: '', name: '' }, vendors: d.vendors, tenders: d.tenders, autoArchive: S.autoArchive || {}, share: S.share || null };
 }
 const clone = o => JSON.parse(JSON.stringify(o ?? null));
 function teamMerge(base, mine, ext){
   base = clone(base) || {}; mine = clone(mine); ext = clone(ext);
   const out = mine;
   for (const k of ['tenders', 'vendors']) out[k] = mergeList(base[k] || [], mine[k] || [], ext[k] || [], ITEM_KEY[k]);
-  for (const k of ['company', 'autoArchive']) if (J(mine[k]) === J(base[k]) && J(ext[k]) !== J(base[k])) out[k] = ext[k];
+  for (const k of ['company', 'autoArchive', 'share']) if (J(mine[k]) === J(base[k]) && J(ext[k]) !== J(base[k])) out[k] = ext[k];
   return out;
 }
 // 自己改過的標案記下「誰、什麼時候」
@@ -3962,6 +3967,7 @@ function applyTeam(d){
       const sv = (S.profiles || {})[coKey(S.company)]; S.profile = sv?.profile || null; S.recs = sv?.recs || null;
     }
     if (d.autoArchive) S.autoArchive = d.autoArchive;
+    if ('share' in d){ if (J(d.share) !== J(S.share)) S.shareHash = ''; S.share = d.share && d.share.id ? d.share : null; }
     saveLocal(); render(); try { renderCompany(); } catch(e){}
     S.tenders.filter(t => !t.last).forEach(t => trackNow(t.unit_id, t.job_number));
   } finally { CLOUD.applying = false; }
@@ -4105,7 +4111,98 @@ async function teamSetMembers(roles, names){
   const { F } = CLOUD.fb;
   await F.updateDoc(teamRef(), { roles, names, memberEmails: Object.keys(roles), updated: F.serverTimestamp(), updatedBy: myEmail() });
 }
-function renderTeam(){ renderTeam0(); const r = $('#tm-retry'); if (r) r.onclick = () => { TEAM.err = ''; renderTeam(); teamInit(); }; }
+// ---------- 唯讀分享連結：老闆、主管不用登入就能看標案進度 ----------
+// 內容存在 Firestore 的 shares/{隨機代號}；任何人拿到連結都能讀，但無法列出其他分享、也不能修改。
+var SHARE = { timer: null, busy: false, err: '' };
+function shareCfg(){ return S.share && S.share.id ? S.share : null; }
+function shareUrl(id){ return location.origin + location.pathname.replace(/[^/]*$/, '') + 'share.html#' + id; }
+function shareCanManage(){ const c = shareCfg(); return !!(c && CLOUD.user && (c.uid === CLOUD.user.uid || (c.team && TEAM.role === 'owner'))); }
+function sharePayload(){
+  const c = shareCfg(); if (!c) return null;
+  const items = S.tenders.filter(t => c.hist || !t.archived).map(t => {
+    const L = t.last || {}, sm = stageMeta(t.stage), o = t.archived ? outcomeOf(t) : null;
+    const it = { u: t.unit_id, j: t.job_number, title: t.title || L.title || t.job_number, unit: t.unit || L.unit || '', stage: sm.label, sc: sm.cls, sid: t.stage || '',
+      status: L.status || (t.wait_formal ? '等待正式上網' : ''), budget: L.budget || null, deadline: L.deadline || '', open: L.open || '',
+      award: L.award || null, winners: (L.winners || []).slice(0, 3), round: L.round || 0, archived: !!t.archived, result: o ? o.label : '', rc: o ? o.cls : '' };
+    if (c.note && t.note) it.note = t.note;
+    if (c.dep){ const a = depAmt(t); if (a || t.dep?.st) it.dep = { amt: a || null, st: t.dep?.st ? depLabel(t.dep.st) : '' }; }
+    return it;
+  });
+  return { v: 1, name: S.company?.name || '', team: TEAM.doc?.name || '', items, opts: { note: !!c.note, hist: !!c.hist, dep: !!c.dep } };
+}
+async function sharePublish(force){
+  const c = shareCfg(); if (!c || !CLOUD.user || teamRO()) return false;
+  if (SHARE.busy){ SHARE.again = true; return false; }
+  const json = JSON.stringify(sharePayload()), h = hashStr(json);
+  if (!force && h === S.shareHash) return true;
+  if (json.length > 850000){ SHARE.err = '清單太大，無法分享（可以取消勾選「歷史標案」）'; renderShare(); return false; }
+  SHARE.busy = true;
+  try {
+    await loadFirestore(); const { F, db } = CLOUD.fb;
+    await F.setDoc(F.doc(db, 'shares', c.id), { data: json, uid: c.uid, team: c.team || '', updated: new Date().toISOString(), updatedBy: myEmail() });
+    S.shareHash = h; S.shareAt = new Date().toISOString(); SHARE.err = ''; saveLocal(); return true;
+  } catch(e){
+    SHARE.err = e?.code === 'permission-denied' ? '雲端資料庫還沒開放分享連結（請管理者更新 Firestore 規則）' : '更新分享內容失敗：' + friendlyErr(e);
+    return false;
+  } finally {
+    SHARE.busy = false; renderShare();
+    if (SHARE.again){ SHARE.again = false; shareQueue(); }
+  }
+}
+function shareQueue(){ if (!shareCfg() || !CLOUD.user) return; clearTimeout(SHARE.timer); SHARE.timer = setTimeout(() => sharePublish(), 3000); }
+function newShareId(){ const a = 'abcdefghijkmnpqrstuvwxyz23456789'; return Array.from(crypto.getRandomValues(new Uint8Array(16)), b => a[b % 32]).join(''); }
+async function shareCreate(){
+  if (!CLOUD.user) return toast('請先登入帳號');
+  if (teamRO()) return toast('只能檢視的成員不能建立分享連結');
+  const old = shareCfg();
+  S.share = { id: newShareId(), uid: CLOUD.user.uid, team: S.teamId || '', note: old ? old.note : !!$('#sh-o-note')?.checked, hist: old ? old.hist : !!$('#sh-o-hist')?.checked, dep: old ? old.dep : !!$('#sh-o-dep')?.checked };
+  S.shareHash = ''; renderShare();
+  const ok = await sharePublish(true);
+  if (!ok){ S.share = old; saveLocal(); renderShare(); return; }
+  if (old) await shareDelete(old.id);
+  save(); renderShare(); toast(old ? '已換成新連結，舊連結失效了' : '已建立分享連結');
+}
+async function shareDelete(id){ try { await loadFirestore(); const { F, db } = CLOUD.fb; await F.deleteDoc(F.doc(db, 'shares', id)); return true; } catch(e){ return false; } }
+async function shareStop(){
+  const c = shareCfg(); if (!c) return;
+  if (!await shareDelete(c.id)){ toast('停止失敗，請稍後再試'); return; }
+  S.share = null; S.shareHash = ''; save(); renderShare(); toast('已停止分享，連結失效了');
+}
+function renderShare(){
+  const el = $('#share'); if (!el) return;
+  if (!CLOUD.user){ el.innerHTML = '<p class="m" style="margin:0">先在上面登入帳號，才能建立分享連結。</p>'; return; }
+  const c = shareCfg(), ro = teamRO(), ck = (id, k, label, on) => `<label class="ck-row"><input type="checkbox" id="${id}" data-sh-opt="${k}" ${on ? 'checked' : ''} ${ro ? 'disabled' : ''}> ${label}</label>`;
+  const opts = o => ck('sh-o-note', 'note', '包含備註', o.note) + ck('sh-o-dep', 'dep', '包含押標金', o.dep) + ck('sh-o-hist', 'hist', '包含歷史標案（得標、未得標）', o.hist);
+  const err = SHARE.err ? `<p class="m" style="color:var(--no);margin:8px 0 0">${esc(SHARE.err)}</p>` : '';
+  if (!c){
+    el.innerHTML = `<p class="m" style="margin:0 0 8px">產生一個連結傳給老闆或主管，對方不用登入就能看${S.teamId ? '公司共用清單' : '你'}追蹤中的標案、階段、截標與開標時間；清單有變動會自動更新。看的人無法修改。</p>
+      ${opts({})}${ro ? '<p class="m">只能檢視的成員不能建立分享連結。</p>' : '<button class="b" id="sh-create" style="margin-top:6px">建立分享連結</button>'}${err}`;
+    return;
+  }
+  const url = shareUrl(c.id);
+  el.innerHTML = `<div class="row" style="gap:6px;flex-wrap:nowrap"><input id="sh-url" readonly value="${esc(url)}" style="flex:1;min-width:0"><button class="b s" id="sh-copy">複製</button></div>
+    <div class="row" style="gap:6px;margin:8px 0"><button class="b g s" id="sh-open">開啟</button><button class="b g s" id="sh-qr">QR Code</button></div>
+    <div id="sh-qr-box"></div>
+    ${opts(c)}
+    <p class="m" style="margin:6px 0">${S.shareAt ? '最後更新 ' + esc(fmtTime(S.shareAt)) + '・' : ''}清單有變動會在幾秒內自動更新。拿到連結的人都看得到，請只傳給需要的人。</p>
+    ${shareCanManage() ? `<div class="row" style="gap:6px"><button class="b g s" id="sh-renew">換新連結（舊連結失效）</button><button class="b g s danger" id="sh-stop">停止分享</button></div>` : '<p class="m">只有建立的人或清單管理者可以停止分享。</p>'}${err}`;
+}
+document.addEventListener('click', async e => {
+  const id = e.target.closest('button')?.id; if (!id || !/^sh-(create|copy|qr|renew|stop|open)$/.test(id)) return;
+  if (id === 'sh-open'){ const c = shareCfg(); if (c) window.open(shareUrl(c.id), '_blank', 'noopener'); return; }
+  const b = e.target.closest('button');
+  if (id === 'sh-copy'){ const u = $('#sh-url').value; try { await navigator.clipboard.writeText(u); toast('已複製連結'); } catch(_){ $('#sh-url').select(); toast('請長按連結複製'); } return; }
+  if (id === 'sh-qr'){ const c = shareCfg(); if (!c) return; await loadScript('qrcode.min.js', () => window.qrcode); const q = qrcode(0, 'M'); q.addData(shareUrl(c.id), 'Byte'); q.make(); $('#sh-qr-box').innerHTML = `<div style="background:#fff;padding:12px;border-radius:12px;max-width:220px;margin:0 0 8px">${q.createSvgTag({ cellSize: 4, margin: 2, scalable: true })}</div>`; return; }
+  if (id === 'sh-stop' && b.dataset.sure !== '1'){ b.dataset.sure = '1'; b.textContent = '確定停止？連結會失效'; setTimeout(() => { if (b.isConnected){ b.dataset.sure = ''; b.textContent = '停止分享'; } }, 3000); return; }
+  b.disabled = true;
+  try { if (id === 'sh-create' || id === 'sh-renew') await shareCreate(); else if (id === 'sh-stop') await shareStop(); } finally { b.disabled = false; }
+});
+document.addEventListener('change', e => {
+  const o = e.target.closest('[data-sh-opt]'); if (!o) return;
+  const c = shareCfg(); if (!c) return; // 還沒建立：建立時才讀勾選
+  S.share = Object.assign({}, c, { [o.dataset.shOpt]: o.checked }); save();
+});
+function renderTeam(){ renderShare(); renderTeam0(); const r = $('#tm-retry'); if (r) r.onclick = () => { TEAM.err = ''; renderTeam(); teamInit(); }; }
 function renderTeam0(){
   const el = $('#team'); if (!el) return;
   if (!CLOUD.user){ el.innerHTML = '<p class="m" style="margin:0">先在上面登入帳號，才能使用公司共用清單。</p>'; return; }

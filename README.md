@@ -86,6 +86,33 @@ service cloud.firestore {
           || (roleIn(resource.data) == 'editor' && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['data', 'updated', 'updatedBy'])));
       allow delete: if request.auth != null && roleIn(resource.data) == 'owner';
     }
+    // 唯讀分享連結：知道代號就能讀，但不能列出全部；只有建立的人或公司清單的管理者、可編輯成員能更新
+    match /shares/{shareId} {
+      function me2() { return request.auth.token.email.lower(); }
+      function teamRole(t) { return get(/databases/$(database)/documents/teams/$(t)).data.roles.get(me2(), ''); }
+      allow get: if true;
+      allow list: if false;
+      allow create: if request.auth != null
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.data is string && request.resource.data.data.size() < 900000
+        && (request.resource.data.team == '' || teamRole(request.resource.data.team) in ['owner', 'editor']);
+      allow update: if request.auth != null
+        && request.resource.data.data is string && request.resource.data.data.size() < 900000
+        && request.resource.data.uid == resource.data.uid && request.resource.data.team == resource.data.team
+        && (resource.data.uid == request.auth.uid || (resource.data.team != '' && teamRole(resource.data.team) in ['owner', 'editor']));
+      allow delete: if request.auth != null
+        && (resource.data.uid == request.auth.uid || (resource.data.team != '' && teamRole(resource.data.team) == 'owner'));
+    }
   }
 }
 ```
+
+
+## 唯讀分享連結
+
+「設定 → 唯讀分享連結」可以產生一個 `share.html#代號` 的網址，傳給老闆或主管，對方不用登入就能看追蹤中的標案（階段、截標、開標、預算、決標）。
+
+- 可選擇是否包含備註、押標金、歷史標案。
+- 清單有變動（自己或共用清單的可編輯成員修改、立即更新）會在幾秒內自動更新分享內容；唯讀頁每 5 分鐘自動重新讀取。
+- 拿到連結的人都看得到內容，代號是 16 碼亂數，無法被列出或猜到；「換新連結」會讓舊連結失效，「停止分享」會刪除雲端內容。
+- 需要在 Firestore 規則加上上面的 `shares` 區塊。

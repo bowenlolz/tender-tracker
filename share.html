@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<meta name="referrer" content="no-referrer">
+<meta name="theme-color" content="#0f766e">
+<title>標案進度（唯讀）</title>
+<link rel="icon" href="icon-192.png">
+<style>
+:root{--bg:#f5f6f8;--card:#fff;--ink:#1f2937;--muted:#5f6673;--line:#e3e6eb;--primary:#0f766e;--primary-soft:#e3f2ef;--no:#c81e1e;--no-soft:#fdeaea;--ok:#15803d;--ok-soft:#e5f7ec;--warn:#a16207;--warn-soft:#fef6dc;--violet:#6d28d9;--violet-soft:#efe9fe;--amber:#b45309;--amber-soft:#fff3df;--slate:#475569;--slate-soft:#eef1f5}
+@media (prefers-color-scheme:dark){:root{--bg:#0f141b;--card:#18202a;--ink:#e5e9ef;--muted:#9aa4b2;--line:#2a3441;--primary:#2cc8b4;--primary-soft:#12332f;--no:#fc8b8b;--no-soft:#3a1c1f;--ok:#6fd49a;--ok-soft:#173226;--warn:#f5c96a;--warn-soft:#3a3018;--violet:#bba6fd;--violet-soft:#2b2344;--amber:#fbbf6a;--amber-soft:#3a2c18;--slate:#c3cbd6;--slate-soft:#232c38}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang TC","Noto Sans TC","Microsoft JhengHei",sans-serif;-webkit-text-size-adjust:100%}
+header{background:var(--card);border-bottom:1px solid var(--line);padding:14px 16px calc(12px);position:sticky;top:0;z-index:2}
+.wrap{max-width:980px;margin:0 auto}
+h1{font-size:19px;margin:0;line-height:1.3}
+.sub{color:var(--muted);font-size:13px;margin-top:2px}
+.bar{display:flex;gap:8px;align-items:center;margin-top:10px;flex-wrap:wrap}
+.chips{display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;flex:1 1 auto;min-width:0}
+.chips::-webkit-scrollbar{display:none}
+.chips button{flex:none;border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:999px;padding:5px 12px;font:inherit;font-size:13.5px;cursor:pointer}
+.chips button.on{background:var(--primary);border-color:var(--primary);color:#fff}
+@media (prefers-color-scheme:dark){.chips button.on{color:#06201c}}
+input[type=search]{flex:1 1 160px;min-width:0;border:1px solid var(--line);background:var(--bg);color:var(--ink);border-radius:10px;padding:7px 10px;font:inherit}
+main{padding:14px 16px 40px}
+.kpi{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin-bottom:14px}
+.kpi div{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:8px 10px}
+.kpi b{display:block;font-size:20px}
+.kpi span{font-size:12.5px;color:var(--muted)}
+.grid{display:grid;gap:10px}
+@media (min-width:760px){.grid{grid-template-columns:1fr 1fr}}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px 14px;min-width:0}
+.row{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.tag{font-size:12px;font-weight:600;border-radius:6px;padding:2px 7px;background:var(--slate-soft);color:var(--slate);white-space:nowrap}
+.st-eval{background:var(--warn-soft);color:var(--warn)}.st-prep{background:var(--amber-soft);color:var(--amber)}.st-bid{background:var(--violet-soft);color:var(--violet)}
+.ok{background:var(--ok-soft);color:var(--ok)}.no{background:var(--no-soft);color:var(--no)}
+.cd{margin-left:auto;font-size:13px;font-weight:700;color:var(--muted);white-space:nowrap}
+.cd.due{color:var(--no)}.cd.soon{color:var(--amber)}
+.t{font-weight:650;margin:6px 0 2px;word-break:break-word}
+.t a{color:inherit;text-decoration:none}
+.t a:hover{text-decoration:underline}
+.m{color:var(--muted);font-size:13px}
+dl{display:grid;grid-template-columns:auto 1fr;gap:2px 10px;margin:8px 0 0;font-size:13.5px}
+dt{color:var(--muted)}dd{margin:0;min-width:0;word-break:break-word}
+.note{margin-top:8px;padding:6px 10px;border-radius:8px;background:var(--bg);font-size:13.5px;white-space:pre-wrap;word-break:break-word}
+.empty{text-align:center;color:var(--muted);padding:48px 12px}
+footer{color:var(--muted);font-size:12px;text-align:center;padding:0 16px 30px}
+@media print{header{position:static}.bar{display:none}body{background:#fff}.card{break-inside:avoid}}
+</style>
+</head>
+<body>
+<header><div class="wrap">
+  <h1 id="title">標案進度</h1>
+  <div class="sub" id="sub">讀取中…</div>
+  <div class="bar" id="bar" hidden>
+    <div class="chips" id="chips"></div>
+    <input type="search" id="q" placeholder="搜尋名稱、機關、廠商">
+  </div>
+</div></header>
+<main class="wrap" id="main"><div class="empty">讀取中…</div></main>
+<footer class="wrap">唯讀頁面・資料來源：政府電子採購網（經 g0v／歐噴 pcc-api）・僅供參考，請以採購網公告為準</footer>
+<script type="module">
+const FB_SDK = 'https://www.gstatic.com/firebasejs/11.0.2/';
+const CONFIG = { apiKey: "AIzaSyAeZKOI9D-TUJ3sZbhw3H4i6bUePxisiNw", authDomain: "tender-tracker-b21ee.firebaseapp.com", projectId: "tender-tracker-b21ee", appId: "1:499705180219:web:e1f62602eaad6c944c2c1e" };
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const money = n => !n ? '' : n >= 1e8 ? (n / 1e8).toLocaleString('en-US', { maximumFractionDigits: 2 }) + ' 億元' : n >= 1e4 ? Math.round(n / 1e4).toLocaleString('en-US') + ' 萬元' : Math.round(n).toLocaleString('en-US') + ' 元';
+function rocToDate(s){
+  const m = String(s || '').match(/(\d{2,4})[-/](\d{1,2})[-/](\d{1,2})(?:[T\s]+(\d{1,2}):(\d{2}))?/); if (!m) return null;
+  const y = +m[1] + (m[1].length < 4 ? 1911 : 0);
+  return new Date(Date.UTC(y, +m[2] - 1, +m[3], +(m[4] ?? 23) - 8, +(m[5] ?? 59)));
+}
+const fmt = d => { const x = new Date(+d + 8 * 36e5), p = n => String(n).padStart(2, '0'); return `${x.getUTCMonth() + 1}/${x.getUTCDate()} ${p(x.getUTCHours())}:${p(x.getUTCMinutes())}`; };
+function countdown(s){
+  const d = rocToDate(s); if (!d) return null;
+  const ms = d - Date.now(); if (ms <= 0) return { txt: '已截標', cls: '' };
+  const days = Math.floor(ms / 864e5), hrs = Math.floor(ms % 864e5 / 36e5);
+  return { txt: days ? `剩 ${days} 天` : `剩 ${hrs} 小時`, cls: days < 1 ? 'due' : days <= 3 ? 'soon' : '' };
+}
+const id = (location.hash.slice(1) || new URLSearchParams(location.search).get('id') || '').replace(/[^a-z0-9]/g, '');
+let D = null, F = 'open', Q = '';
+const FILTERS = [['open', '進行中'], ['bid', '已投標'], ['all', '全部'], ['hist', '歷史']];
+const isOpen = it => !it.archived && it.sid !== 'drop';
+function pass(it){
+  if (F === 'open' && !isOpen(it)) return false;
+  if (F === 'bid' && (it.archived || it.sid !== 'bid')) return false;
+  if (F === 'hist' && !it.archived) return false;
+  if (Q){ const h = [it.title, it.unit, it.j, it.note, ...(it.winners || [])].join(' ').toLowerCase(); if (!Q.toLowerCase().split(/\s+/).every(w => h.includes(w))) return false; }
+  return true;
+}
+function card(it){
+  let cd = !it.archived && !it.award && it.deadline ? countdown(it.deadline) : null;
+  if (cd && cd.txt === '已截標' && it.open){ const o = rocToDate(it.open); if (o && o > Date.now()) cd = { txt: '待開標 ' + fmt(o), cls: 'soon' }; }
+  const rows = [
+    ['機關', esc(it.unit)],
+    it.budget && ['預算', money(it.budget)],
+    it.deadline && ['截標', esc(it.deadline)],
+    it.open && ['開標', esc(it.open)],
+    it.award && ['決標', money(it.award) + (it.winners?.length ? '・' + it.winners.map(esc).join('、') : '')],
+    !it.award && it.winners?.length && ['得標', it.winners.map(esc).join('、')],
+    it.dep && (it.dep.amt || it.dep.st) && ['押標金', [it.dep.amt ? money(it.dep.amt) : '', esc(it.dep.st)].filter(Boolean).join('・')],
+  ].filter(Boolean);
+  return `<div class="card">
+    <div class="row"><span class="tag ${esc(it.sc)}">${esc(it.stage)}</span>${it.result ? `<span class="tag ${esc(it.rc)}">${esc(it.result)}</span>` : ''}${it.status ? `<span class="tag">${esc(it.status)}</span>` : ''}${it.round >= 2 ? `<span class="tag">第 ${it.round} 次招標</span>` : ''}${cd ? `<span class="cd ${cd.cls}">${cd.txt}</span>` : ''}</div>
+    <div class="t"><a href="./#t=1&u=${encodeURIComponent(it.u)}&j=${encodeURIComponent(it.j)}" target="_blank" rel="noopener">${esc(it.title)}</a></div>
+    <div class="m">案號 ${esc(it.j)}</div>
+    <dl>${rows.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl>
+    ${it.note ? `<div class="note">${esc(it.note)}</div>` : ''}
+  </div>`;
+}
+function render(){
+  if (!D) return;
+  const items = D.items || [], open = items.filter(isOpen);
+  const soon = open.filter(it => { const d = rocToDate(it.deadline); return d && !it.award && d > Date.now() && d - Date.now() <= 3 * 864e5; }).length;
+  const kpi = [[open.length, '進行中'], [open.filter(it => it.sid === 'prep').length, '備標中'], [open.filter(it => it.sid === 'bid').length, '已投標'], [soon, '3 天內截標']];
+  // 依「下一個時間點」排序：還沒截標看截標，已截標看開標；都過了排後面
+  const next = it => { const now = Date.now(); for (const x of [it.deadline, it.open]){ const d = rocToDate(x); if (d && d > now && !it.award) return +d; } return 9e15 - (+(rocToDate(it.deadline) || 0)); };
+  const list = items.filter(pass).sort((a, b) => (a.archived - b.archived) || (next(a) - next(b)));
+  const chips = FILTERS.filter(([k]) => k !== 'hist' || D.opts?.hist);
+  $('#chips').innerHTML = chips.map(([k, l]) => `<button data-f="${k}" class="${F === k ? 'on' : ''}">${l}</button>`).join('');
+  $('#main').innerHTML = `<div class="kpi">${kpi.map(([n, l]) => `<div><b>${n}</b><span>${l}</span></div>`).join('')}</div>` +
+    (list.length ? `<div class="grid">${list.map(card).join('')}</div>` : '<div class="empty">沒有符合的標案</div>');
+}
+async function load(){
+  if (!id){ $('#sub').textContent = ''; $('#main').innerHTML = '<div class="empty">連結不完整，請向分享的人重新索取。</div>'; return; }
+  try {
+    const [{ initializeApp }, Fs] = await Promise.all([import(FB_SDK + 'firebase-app.js'), import(FB_SDK + 'firebase-firestore.js')]);
+    const db = Fs.getFirestore(initializeApp(CONFIG));
+    const snap = await Fs.getDoc(Fs.doc(db, 'shares', id));
+    if (!snap.exists()){ D = null; $('#sub').textContent = ''; $('#bar').hidden = true; $('#main').innerHTML = '<div class="empty">這個分享連結已經停止，或不存在。</div>'; return; }
+    const x = snap.data(); D = JSON.parse(x.data);
+    const who = [D.team, D.name].filter(Boolean)[0] || '';
+    document.title = (who ? who + '・' : '') + '標案進度（唯讀）';
+    $('#title').textContent = (who ? who + ' ' : '') + '標案進度';
+    $('#sub').textContent = `唯讀・更新於 ${x.updated ? fmt(new Date(x.updated)) : '—'}・共 ${D.items.length} 件`;
+    $('#bar').hidden = false; render();
+  } catch(e){
+    $('#sub').textContent = '';
+    if (!D) $('#main').innerHTML = `<div class="empty">讀取失敗，請稍後重新整理。<br><span class="m">${esc(e?.code || e?.message || e)}</span></div>`;
+  }
+}
+document.addEventListener('click', e => { const b = e.target.closest('[data-f]'); if (b){ F = b.dataset.f; render(); } });
+$('#q').addEventListener('input', e => { Q = e.target.value.trim(); render(); });
+addEventListener('hashchange', () => location.reload());
+document.addEventListener('visibilitychange', () => { if (!document.hidden && Date.now() - (window.__t || 0) > 120000){ window.__t = Date.now(); load(); } });
+setInterval(() => { if (!document.hidden){ window.__t = Date.now(); load(); } }, 5 * 60 * 1000);
+window.__t = Date.now(); load();
+</script>
+</body>
+</html>
