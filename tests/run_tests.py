@@ -503,6 +503,10 @@ async def team_shared_list(ctx):
         await A.wait_for_function("S.tenders.find(t=>t.job_number==='B1').note==='乙'", timeout=10000)
         await B.wait_for_function("S.tenders.find(t=>t.job_number==='A2').note==='甲'", timeout=10000)
         check(await A.evaluate(lst) == await B.evaluate(lst), '兩人同時修改後內容應一致')
+        # 同一件標案：A 記押標金、B 同時改備註，兩邊都要保留
+        await asyncio.gather(A.evaluate("setDep(S.tenders.find(t=>t.job_number==='A1'),{st:'paid',amt:300000}); save()"), B.evaluate("S.tenders.find(t=>t.job_number==='A1').note='同案備註'; save()"))
+        await A.wait_for_function("S.tenders.find(t=>t.job_number==='A1').note==='同案備註'", timeout=10000)
+        await B.wait_for_function("(S.tenders.find(t=>t.job_number==='A1').dep||{}).amt===300000", timeout=10000)
         C = await login('c@dy.tw', [])
         await C.click('.pick [data-c=join]'); await C.wait_for_function('S.tenders.length===3', timeout=10000)
         v = fb.db['teams/t1']['v']
@@ -688,6 +692,47 @@ async def rivals_analysis(ctx):
     check(await p.evaluate(f"S.vendors.some(v=>v.id==='{OT[0]}')"), '按追蹤應加入追蹤廠商')
     await p.reload(); await p.wait_for_function('typeof S==="object"')
     check(await p.evaluate("S.rivals.list.length") == 2, '分析結果應保存')
+    ctx.no_errors()
+
+
+
+@test
+async def actions_follow_the_right_tender_after_reorder(ctx):
+    """畫面還沒更新時，共用清單／其他分頁新增或刪除了標案，按鈕不能改到別件"""
+    ctx.mock.tenders = {'A': open_recs('A')}
+    p = await ctx.start(base_seed(tenders=[tracked('A'), tracked('B'), tracked('C')]))
+    await p.click('nav [data-tab=tenders]')
+    # 背景新增一件在最前面（不重畫），再改 B 的階段
+    await p.evaluate("S.tenders.unshift({unit_id:'1.1',job_number:'NEW',title:'新案',seen:[],last:{}})")
+    await p.select_option('select[data-stage][data-k="1.1|B"]', 'bid')
+    st = await p.evaluate("Object.fromEntries(S.tenders.map(t=>[t.job_number,t.stage||'']))")
+    check(st['B'] == 'bid' and st['A'] != 'bid', f'改到錯的標案：{st}')
+    # 背景刪掉 C 後，再按 C 的刪除兩次：不能刪到別件
+    await p.evaluate("render(); S.tenders=S.tenders.filter(t=>t.job_number!=='C')")
+    btn = 'button[data-del="tenders"][data-k="1.1|C"]'
+    await p.evaluate(f"document.querySelector('{btn}').click(); document.querySelector('{btn}')?.click()")
+    left = await p.evaluate("S.tenders.map(t=>t.job_number).sort().join()")
+    check(left == 'A,B,NEW', f'不該刪到其他標案：{left}')
+    # 標案頁開著時順序改變，押標金仍寫到同一件
+    await p.evaluate("openTender('1.1','A')"); await p.wait_for_selector('#dep-card')
+    await p.evaluate("S.tenders.unshift({unit_id:'1.1',job_number:'NEW2',title:'新案2',seen:[],last:{}})")
+    await p.select_option('#dep-st', 'paid')
+    check(await p.evaluate("(S.tenders.find(t=>t.job_number==='A').dep||{}).st") == 'paid' and not await p.evaluate("!!S.tenders.find(t=>t.job_number==='NEW2').dep"), '押標金寫到錯的標案')
+    ctx.no_errors()
+
+
+@test
+async def deposit_bad_data_is_cleaned(ctx):
+    bad = base_seed(tenders=[dict(tracked('A'), dep='壞掉'), dict(tracked('B'), dep={'amt': '很多', 'st': 'xx', 'paid': '昨天', 'zz': 1}), dict(tracked('C'), dep={'amt': 1000, 'st': 'paid', 'paid': '2026-12-01'})])
+    ctx.mock.tenders = {'C': open_recs('C')}
+    p = await ctx.start(bad)
+    deps = await p.evaluate("S.tenders.map(t=>JSON.stringify(t.dep||null)).join(' ')")
+    check(deps == 'null null {"amt":1000,"st":"paid","paid":"2026-12-01"}', f'押標金壞資料沒清乾淨：{deps}')
+    await p.click('nav [data-tab=tenders]'); await p.click('#t-view [data-tv=dep]')
+    await p.evaluate("openTender('1.1','C')"); await p.wait_for_selector('#dep-amt')
+    await p.fill('#dep-amt', '一些錢'); await p.press('#dep-amt', 'Tab')
+    check(await p.evaluate("S.tenders[2].dep.amt") == 1000, '看不懂的金額不應覆蓋原本的金額')
+    check('看不懂' in (await p.text_content('#toast') or ''), '應提示金額格式')
     ctx.no_errors()
 
 

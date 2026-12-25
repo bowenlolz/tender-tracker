@@ -713,7 +713,7 @@ button.ib svg{width:15px;height:15px;flex:none;fill:none;stroke:currentColor;str
 const API = 'https://pcc-api.openfun.app';
 const VIEWER = 'https://openfunltd.github.io/pcc-viewer';
 const KEY = 'pcc_standalone_v1';
-const APP_VER = '20261225010926';
+const APP_VER = '20261225133451';
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const num = n => (n == null || n === '') ? '' : Number(n).toLocaleString('en-US');
@@ -900,7 +900,7 @@ const PROGRESS_ROWS = [
   ['單位名稱', (t, L, I) => I.dept || ''], ['採購金額級距', (t, L, I) => I.level || ''], ['預算金額', (t, L, I) => L.budget || amount(I.budget) || ''],
   ['招標方式', (t, L, I) => I.method || ''], ['決標方式', (t, L, I) => I.award || ''], ['招標狀態', (t, L, I) => I.stage || I.status || L.status || ''],
   ['公告日', (t, L, I) => (I.stage === '公開閱覽' && I.view ? I.view.replace(/\s*-\s*/, ' - ') : '') || I.posted || I.view || fmtRoc(L.posted || '')], ['截止投標', (t, L, I) => I.deadline || L.deadline || ''],
-  ['開標時間', (t, L, I) => I.open || L.open || ''], ['開標地點', (t, L, I) => I.place || ''], ['押標金', (t, L, I) => cnAmount(I.deposit) || I.deposit || ''],
+  ['開標時間', (t, L, I) => I.open || L.open || ''], ['開標地點', (t, L, I) => I.place || ''], ['押標金', (t, L, I) => t.dep?.amt || cnAmount(I.deposit) || I.deposit || ''],
   ['收受投標文件地點', (t, L, I) => I.receive || ''], ['履約期限', (t, L, I) => I.period || ''], ['物價指數調整價金規定', (t, L, I) => I.price || ''],
   ['資格摘要', (t, L, I) => I.qual || ''], ['特定資格', (t, L, I) => I.special || ''],
   ['備標階段', t => stageMeta(t.stage).label], ['備註', t => t.note || ''], ['原始公告', (t, L) => L.official || tlink(t.unit_id, t.job_number)],
@@ -1114,6 +1114,16 @@ async function vCacheSet(key, data){
 let memStore = null;
 function blank(){ return { vendors: [], tenders: [], events: [], lastCheck: null, unread: 0, token: '', company: { id: '', name: '' }, companies: [], profiles: {}, profile: null, recs: null, recHidden: [], kwExtra: [], kwOff: [], recDays: 14, theme: 'auto', accent: 'teal', dateFmt: 'ad', customPresets: [], hideDefaultPresets: false, tenderStageFilter: '', tenderSort: 'added', remind: { d3: true, d1: true, open: true } }; }
 // 讀進來的資料先整理：欄位型別不對就換回預設值，避免整個頁面打不開
+// 押標金欄位型別不對（舊備份、手改的資料）就清掉不對的部分
+function fixDep(t){
+  const d = t.dep; if (d == null) return;
+  if (typeof d !== 'object' || Array.isArray(d)){ delete t.dep; return; }
+  if (d.amt != null && !(typeof d.amt === 'number' && isFinite(d.amt) && d.amt > 0)) delete d.amt;
+  if (d.st != null && !['need', 'paid', 'back', 'perf', 'none'].includes(d.st)) delete d.st;
+  for (const k of ['paid', 'back']) if (d[k] != null && !/^\d{4}-\d{2}-\d{2}$/.test(d[k])) delete d[k];
+  for (const k of Object.keys(d)) if (!['amt', 'st', 'paid', 'back'].includes(k)) delete d[k];
+  if (!Object.keys(d).length) delete t.dep;
+}
 function sanitize(o){
   const b = blank();
   if (!o || typeof o !== 'object' || Array.isArray(o)) return b;
@@ -1122,7 +1132,7 @@ function sanitize(o){
     if (Array.isArray(b[k]) && !Array.isArray(o[k])) o[k] = b[k];
     else if (b[k] && typeof b[k] === 'object' && !Array.isArray(b[k]) && (typeof o[k] !== 'object' || Array.isArray(o[k]))) o[k] = b[k];
   }
-  o.tenders = o.tenders.filter(t => t && typeof t === 'object' && t.job_number);
+  o.tenders = o.tenders.filter(t => t && typeof t === 'object' && t.job_number); o.tenders.forEach(fixDep);
   o.vendors = o.vendors.filter(v => v && typeof v === 'object' && (v.id || v.name));
   o.events = o.events.filter(e => e && typeof e === 'object');
   if (typeof o.profiles !== 'object' || Array.isArray(o.profiles)) o.profiles = {};
@@ -1182,6 +1192,15 @@ function saveLocal(){
 }
 function save(){ saveLocal(); if (typeof cloudQueue === 'function') cloudQueue(); }
 let S = load();
+// 畫面上的按鈕記的是「第幾筆」；共用清單或其他分頁可能剛新增、刪除標案讓順序變了。
+// 操作前先用案號重新找到正確的那一筆，找不到就不動作，避免改到或刪到別件。
+function reKey(e){
+  const el = e.target && e.target.closest ? e.target.closest('[data-k]') : null; if (!el) return;
+  const list = el.dataset.kl || 'tenders', i = (S[list] || []).findIndex(x => ITEM_KEY[list](x) === el.dataset.k);
+  if (i < 0){ e.stopImmediatePropagation(); e.preventDefault(); toast('這一筆剛被其他人或其他分頁移除，畫面已更新'); try { render(); } catch(_){} return; }
+  for (const a of ['i', 'ti', 'arch', 'unarch', 'stage', 'res']) if (el.dataset[a] != null && el.dataset[a] !== '') el.dataset[a] = String(i);
+}
+['click', 'change', 'input'].forEach(ev => document.addEventListener(ev, reKey, true));
 // 其他分頁存檔時，這個分頁沒在更新、也沒在輸入的話，就馬上合併並更新畫面
 addEventListener('storage', e => {
   if (e.key !== KEY || !e.newValue || busy) return;
@@ -1609,15 +1628,15 @@ function histListHtml(){
       <div class="row">
         <span class="tag ${o.cls}">${esc(o.label)}</span><span class="tag ${typeCls(status)}">${esc(status)}</span>${st && t.stage !== 'won' && t.stage !== 'drop' ? `<span class="tag">${esc(st.label)}</span>` : ''}
         <span class="sp"></span>
-        <select class="res-sel" data-res="${i}" aria-label="投標結果"><option value="">自動判斷（${esc(autoOutcome(t).label)}）</option>${RESULTS.map(r => `<option value="${r.k}" ${t.result === r.k ? 'selected' : ''}>${r.label}</option>`).join('')}</select>
-        <button class="b g s" data-unarch="${i}">移回追蹤</button>
-        <details class="more"><summary aria-label="更多動作">⋯</summary><div class="menu"><button class="danger" data-del="tenders" data-i="${i}">🗑 刪除</button></div></details>
+        <select class="res-sel" data-res="${i}" data-k="${esc(ITEM_KEY.tenders(t))}" aria-label="投標結果"><option value="">自動判斷（${esc(autoOutcome(t).label)}）</option>${RESULTS.map(r => `<option value="${r.k}" ${t.result === r.k ? 'selected' : ''}>${r.label}</option>`).join('')}</select>
+        <button class="b g s" data-unarch="${i}" data-k="${esc(ITEM_KEY.tenders(t))}">移回追蹤</button>
+        <details class="more"><summary aria-label="更多動作">⋯</summary><div class="menu"><button class="danger" data-del="tenders" data-i="${i}" data-k="${esc(ITEM_KEY.tenders(t))}">🗑 刪除</button></div></details>
       </div>
       <div class="t" style="margin-top:6px"><a href="${tenderHash(t.unit_id, t.job_number)}" class="open" data-u="${esc(t.unit_id)}" data-j="${esc(t.job_number)}">${esc(t.title || L.title || t.job_number)}</a></div>
       <div class="m">${esc(t.unit || L.unit || '')}｜案號 ${esc(t.job_number)}</div>
       <div class="m">${[L.budget && '預算 <span class="money">' + money(L.budget) + '</span>', L.award && '決標 <span class="money">' + money(L.award) + '</span>', L.award && L.budget && '決標比 ' + (L.award / L.budget * 100).toFixed(1) + '%', L.winners?.length && '得標：' + L.winners.map(esc).join('、')].filter(Boolean).join('｜') || ''}</div>
       <div class="m" style="font-size:12.5px">移入歷史 ${esc(fmtTime(t.archived))}・${esc(t.archiveReason || '手動')}</div>
-      <input class="note" data-note="tenders" data-i="${i}" value="${esc(t.note)}" placeholder="檢討備註（投標價、輸在哪裡、下次注意）…">
+      <input class="note" data-note="tenders" data-i="${i}" data-k="${esc(ITEM_KEY.tenders(t))}" value="${esc(t.note)}" placeholder="檢討備註（投標價、輸在哪裡、下次注意）…">
     </div>`;
   }).join('') + '</div>';
 }
@@ -1718,7 +1737,7 @@ function depView(){
         <a href="${tenderHash(t.unit_id, t.job_number)}" class="open" data-u="${esc(t.unit_id)}" data-j="${esc(t.job_number)}">${esc(t.title || L.title || t.job_number)}</a>
         <div class="m">${esc(t.unit || L.unit || '')}${t.archived ? '｜歷史' : ''}${d.paid ? '｜繳 ' + esc(d.paid) : ''}${d.back ? '｜退 ' + esc(d.back) : ''}</div>
         ${x.f === 'refund' ? '<div class="m" style="color:var(--ok);font-weight:600">結果已出來，可以申請退還</div>' : x.f === 'won' ? '<div class="m">我們得標：確認是否轉為履約保證金</div>' : ''}
-        <select data-dep-st data-ti="${x.i}" aria-label="押標金狀態">${DEP_ST.map(([k, l]) => `<option value="${k}" ${k === x.st ? 'selected' : ''}>${l}</option>`).join('')}</select>
+        <select data-dep-st data-ti="${x.i}" data-k="${esc(ITEM_KEY.tenders(x.t))}" aria-label="押標金狀態">${DEP_ST.map(([k, l]) => `<option value="${k}" ${k === x.st ? 'selected' : ''}>${l}</option>`).join('')}</select>
       </div><div class="amt money">${x.a ? money(x.a) : '<span class="m">未填</span>'}</div></div>`; }).join('')}</div>`;
 }
 // ---------- 競爭對手 ----------
@@ -1792,7 +1811,8 @@ document.addEventListener('change', e => {
   if (el.matches('[data-dep-st]')){ const t = S.tenders[+el.dataset.ti]; if (!t) return; setDep(t, { st: el.value }); save(); render(); return; }
   if (/^dep-(amt|st|paid|back)$/.test(el.id)){
     const t = S.tenders[+el.dataset.ti]; if (!t) return;
-    const k = el.id.slice(4), v = k === 'amt' ? (el.value.trim() === '' ? '' : depParse(el.value) ?? '') : el.value;
+    const k = el.id.slice(4), v = k === 'amt' ? (el.value.trim() === '' ? '' : depParse(el.value) ?? null) : el.value;
+    if (v === null){ toast('看不懂這個金額，請輸入數字，例如 5577500 或 557.75萬'); el.value = t.dep?.amt ?? ''; return; }
     setDep(t, { [k]: v }); save(); render();
     const d = t.dep || {}; if ($('#dep-paid')) $('#dep-paid').value = d.paid || ''; if ($('#dep-back')) $('#dep-back').value = d.back || '';
     return;
@@ -1898,12 +1918,12 @@ function render(){
         <div class="row">
           <span class="tag ${t.wait_formal && !t.formal_found ? 'wait' : t.formal_found && !/決標/.test(status) ? 'hot' : typeCls(status)}">${esc(status)}</span>
           ${L.round ? `<span class="tag ${L.round >= 2 ? 'again' : ''}">第 ${L.round} 次招標</span>` : ''}
-          ${stageSelect(t.stage, `data-stage="${i}" aria-label="備標階段"`)}
+          ${stageSelect(t.stage, `data-stage="${i}" data-k="${esc(ITEM_KEY.tenders(t))}" aria-label="備標階段"`)}
           <span class="sp"></span>
           <details class="more"><summary aria-label="更多動作">⋯</summary><div class="menu">
             ${(L.deadline || L.open) ? `<button data-ics-i="${i}">📅 加入行事曆</button>` : ''}
-            <button data-arch="${i}">🗄 移到歷史標案</button>
-            <button class="danger" data-del="tenders" data-i="${i}">🗑 移除</button>
+            <button data-arch="${i}" data-k="${esc(ITEM_KEY.tenders(t))}">🗄 移到歷史標案</button>
+            <button class="danger" data-del="tenders" data-i="${i}" data-k="${esc(ITEM_KEY.tenders(t))}">🗑 移除</button>
           </div></details>
         </div>
         <div class="t" style="margin-top:6px"><a href="${tenderHash(t.unit_id, t.job_number)}" class="open" data-u="${esc(t.unit_id)}" data-j="${esc(t.job_number)}">${esc(t.title || L.title || t.job_number)}</a></div>
@@ -1915,7 +1935,7 @@ function render(){
         <div class="m">${[L.budget && '預算 <span class="money">' + money(L.budget) + '</span>', L.open && '開標 ' + esc(fmtRoc(L.open)), L.award && '決標 <span class="money">' + money(L.award) + '</span>', L.winners?.length && '得標：' + L.winners.map(esc).join('、')].filter(Boolean).join('｜')}</div>
         ${t.error ? `<div class="m" style="color:var(--no)">上次查詢失敗：${esc(t.error)}</div>` : ''}
         ${L.timeline?.length ? `<div class="tl">${L.timeline.map(x => `<div>${d8(x.date)}　${esc(x.type)}</div>`).join('')}</div>` : ''}
-        <input class="note" data-note="tenders" data-i="${i}" value="${esc(t.note)}" placeholder="備註（負責人、押標金、資格備忘）…">
+        <input class="note" data-note="tenders" data-i="${i}" data-k="${esc(ITEM_KEY.tenders(t))}" value="${esc(t.note)}" placeholder="備註（負責人、押標金、資格備忘）…">
       </div>`;
     }).join('') + '</div>' : '<div class="empty">這個備標階段目前沒有標案</div>';
     $('#tenders').innerHTML = tvSeg + bar + cards;
@@ -1924,7 +1944,7 @@ function render(){
   $('#vendors').innerHTML = rivalsCard() + (S.vendors.length ? '<div class="sec" style="margin:16px 0 8px">追蹤中的廠商</div><div class="grid">' + S.vendors.map((v, i) => {
     const L = v.last;
     return `<div class="card">
-      <div class="row"><div class="t sp"><a href="${vendorHash(v.id, v.name)}" class="openv" data-id="${esc(v.id)}" data-n="${esc(v.name)}">${esc(v.label || v.name || v.id)}</a></div>${v.id ? `<span class="m">${esc(v.id)}</span>` : ''}<button class="b g s" data-del="vendors" data-i="${i}">移除</button></div>
+      <div class="row"><div class="t sp"><a href="${vendorHash(v.id, v.name)}" class="openv" data-id="${esc(v.id)}" data-n="${esc(v.name)}">${esc(v.label || v.name || v.id)}</a></div>${v.id ? `<span class="m">${esc(v.id)}</span>` : ''}<button class="b g s" data-del="vendors" data-i="${i}" data-kl="vendors" data-k="${esc(ITEM_KEY.vendors(v))}">移除</button></div>
       ${v.error ? `<div class="m" style="color:var(--no)">上次查詢失敗：${esc(v.error)}</div>` : ''}
       ${L ? `<div class="stats">
         <div class="stat"><b>${L.total != null ? num(L.total) : '–'}</b><span>相關公告總數</span></div>
@@ -1934,7 +1954,7 @@ function render(){
       <details><summary>最近 ${L.recent.length} 筆公告</summary><ul class="list">
         ${L.recent.map(r => `<li><span class="tag ${r.role === '得標' ? 'ok' : r.role === '未得標' ? 'no' : ''}">${esc(r.role)}</span> ${r.u ? `<a href="${tenderHash(r.u, r.j)}" class="open" data-u="${esc(r.u)}" data-j="${esc(r.j)}">${esc(r.title)}</a>` : `<a href="${esc(r.link)}" target="_blank" rel="noopener">${esc(r.title)}</a>`}<div class="m">${d8(r.date)}｜${esc(r.type)}｜${esc(r.unit)}${r.amount ? '｜<span class="money">' + money(r.amount) + '</span>' : ''}</div></li>`).join('')}
       </ul></details>` : '<div class="m">按「立即更新」載入資料</div>'}
-      <input class="note" data-note="vendors" data-i="${i}" value="${esc(v.note)}" placeholder="備註…">
+      <input class="note" data-note="vendors" data-i="${i}" data-kl="vendors" data-k="${esc(ITEM_KEY.vendors(v))}" value="${esc(v.note)}" placeholder="備註…">
     </div>`;
   }).join('') + '</div>' : '<div class="empty">還沒追蹤任何廠商。<br>到「搜尋」用廠商名稱或統編找，或在上面的競爭對手按「追蹤」。</div>');
 }
@@ -2431,7 +2451,7 @@ async function decodeSync(text){
   if (!Array.isArray(d.vendors) || !Array.isArray(d.tenders)) throw 0; return cleanLists(d);
 }
 function cleanLists(d){
-  d.tenders = (Array.isArray(d.tenders) ? d.tenders : []).filter(t => t && typeof t === 'object' && t.job_number);
+  d.tenders = (Array.isArray(d.tenders) ? d.tenders : []).filter(t => t && typeof t === 'object' && t.job_number); d.tenders.forEach(fixDep);
   d.vendors = (Array.isArray(d.vendors) ? d.vendors : []).filter(x => x && typeof x === 'object' && (x.id || x.name));
   return d;
 }
@@ -2771,17 +2791,17 @@ async function openTender(u, j, date){
     <div class="kpi">${kpis.map(([l, v, c]) => `<div class="${c || ''}"><b>${v}</b><span>${l}</span></div>`).join('')}</div>
     ${subLine ? `<p class="m" style="margin:8px 0 0">${subLine}</p>` : ''}
     <div class="row" style="margin:12px 0">
-      ${tracked && tracked.archived ? `<span class="m">🗄 歷史標案（${esc(fmtTime(tracked.archived))}）</span><button class="b g s" id="sh-unarch" data-ti="${trackedIdx}">移回追蹤</button>` : tracked ? `<span class="m">✓ 已追蹤</span>${stageSelect(tracked.stage, `id="sh-stage" data-ti="${trackedIdx}" aria-label="備標階段"`)}<button class="b g s" id="sh-arch" data-ti="${trackedIdx}">🗄 移到歷史</button>` : `<button class="b s" id="sh-track" data-u="${esc(u)}" data-j="${esc(j)}" data-t="${esc(T.title)}" data-un="${esc(T.unit)}" ${isView ? `data-w="1" data-d="${esc(date || recs[0].date)}"` : ''}>${isView ? '正式上網時通知我' : '加入追蹤'}</button>`}
+      ${tracked && tracked.archived ? `<span class="m">🗄 歷史標案（${esc(fmtTime(tracked.archived))}）</span><button class="b g s" id="sh-unarch" data-ti="${trackedIdx}" data-k="${esc(ITEM_KEY.tenders(tracked))}">移回追蹤</button>` : tracked ? `<span class="m">✓ 已追蹤</span>${stageSelect(tracked.stage, `id="sh-stage" data-ti="${trackedIdx}" data-k="${esc(ITEM_KEY.tenders(tracked))}" aria-label="備標階段"`)}<button class="b g s" id="sh-arch" data-ti="${trackedIdx}" data-k="${esc(ITEM_KEY.tenders(tracked))}">🗄 移到歷史</button>` : `<button class="b s" id="sh-track" data-u="${esc(u)}" data-j="${esc(j)}" data-t="${esc(T.title)}" data-un="${esc(T.unit)}" ${isView ? `data-w="1" data-d="${esc(date || recs[0].date)}"` : ''}>${isView ? '正式上網時通知我' : '加入追蹤'}</button>`}
       ${(T.deadline || T.open_time) ? `<button class="b g s" id="sh-ics">📅 加入行事曆</button>` : ''}
       <button class="b g s" id="sh-share">🔗 複製連結</button>
     </div>
-    ${tracked ? `<div class="card" style="padding:10px 14px"><div class="m" style="margin-bottom:4px">備標備註</div><input class="note" id="sh-note" data-ti="${trackedIdx}" value="${esc(tracked.note)}" placeholder="記下負責人、押標金、資格審查備忘…"></div>` : ''}
+    ${tracked ? `<div class="card" style="padding:10px 14px"><div class="m" style="margin-bottom:4px">備標備註</div><input class="note" id="sh-note" data-ti="${trackedIdx}" data-k="${esc(ITEM_KEY.tenders(tracked))}" value="${esc(tracked.note)}" placeholder="記下負責人、押標金、資格審查備忘…"></div>` : ''}
     ${tracked ? (() => { const d = tracked.dep || {}, auto = cnAmount(T.deposit); return `<div class="card" id="dep-card"><div class="sec">押標金</div>
       <div class="dep-f">
-        <label>金額（元）<input id="dep-amt" data-ti="${trackedIdx}" inputmode="numeric" value="${d.amt != null ? d.amt : ''}" placeholder="${auto ? '公告 ' + auto.toLocaleString() : '輸入金額'}"></label>
-        <label>狀態<select id="dep-st" data-ti="${trackedIdx}">${DEP_ST.map(([k, l]) => `<option value="${k}" ${k === (d.st || '') ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
-        <label>繳納日<input type="date" id="dep-paid" data-ti="${trackedIdx}" value="${esc(d.paid || '')}"></label>
-        <label>退還日<input type="date" id="dep-back" data-ti="${trackedIdx}" value="${esc(d.back || '')}"></label>
+        <label>金額（元）<input id="dep-amt" data-ti="${trackedIdx}" data-k="${esc(ITEM_KEY.tenders(tracked))}" inputmode="numeric" value="${d.amt != null ? d.amt : ''}" placeholder="${auto ? '公告 ' + auto.toLocaleString() : '輸入金額'}"></label>
+        <label>狀態<select id="dep-st" data-ti="${trackedIdx}" data-k="${esc(ITEM_KEY.tenders(tracked))}">${DEP_ST.map(([k, l]) => `<option value="${k}" ${k === (d.st || '') ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
+        <label>繳納日<input type="date" id="dep-paid" data-ti="${trackedIdx}" data-k="${esc(ITEM_KEY.tenders(tracked))}" value="${esc(d.paid || '')}"></label>
+        <label>退還日<input type="date" id="dep-back" data-ti="${trackedIdx}" data-k="${esc(ITEM_KEY.tenders(tracked))}" value="${esc(d.back || '')}"></label>
       </div>
       ${T.deposit ? `<p class="m" style="margin:8px 0 0">公告押標金：${esc(T.deposit)}</p>` : ''}</div>`; })() : ''}
     ${formalRounds.length || RD.view ? `<div class="card"><div class="sec">招標歷程</div>
@@ -3934,7 +3954,7 @@ function applyTeam(d){
     const tk = ITEM_KEY.tenders, vk = v => v.id || v.name;
     const oldT = new Map(S.tenders.map(t => [tk(t), t])), oldV = new Map(S.vendors.map(v => [vk(v), v]));
     const reset = Object.fromEntries([...TEAM_USER_F, 'formal_found', 'since', 'by', 'at'].map(f => [f, undefined]));
-    S.tenders = (d.tenders || []).map(t => Object.assign(oldT.get(tk(t)) || {}, reset, t));
+    S.tenders = (d.tenders || []).filter(t => t && typeof t === 'object' && t.job_number).map(t => Object.assign(oldT.get(tk(t)) || {}, reset, t)); S.tenders.forEach(fixDep);
     S.vendors = (d.vendors || []).map(v => Object.assign(oldV.get(vk(v)) || {}, { label: undefined, note: undefined }, v));
     if (d.company?.name && coKey(d.company) !== coKey(S.company)){
       if (S.company?.name && S.profile) (S.profiles ||= {})[coKey(S.company)] = { profile: S.profile, recs: S.recs, kwOff: S.kwOff, kwExtra: S.kwExtra };
