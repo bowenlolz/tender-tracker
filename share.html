@@ -138,7 +138,7 @@ async function load(){
     $('#bar').hidden = false; render();
   } catch(e){
     $('#sub').textContent = '';
-    if (!D) $('#main').innerHTML = `<div class="empty">讀取失敗，請稍後重新整理。<br><span class="m">${esc(e?.code || e?.message || e)}</span></div>`;
+    if (!D) $('#main').innerHTML = /permission-denied/.test(e?.code || '') ? '<div class="empty">這個分享連結目前無法讀取。<br>可能已經停止分享，或網站尚未開放分享功能，請向分享的人確認。</div>' : `<div class="empty">讀取失敗，請檢查網路後重新整理。<br><span class="m">${esc(e?.code || e?.message || e)}</span></div>`;
   }
 }
 document.addEventListener('click', e => { const b = e.target.closest('[data-f]'); if (b){ F = b.dataset.f; render(); } });
