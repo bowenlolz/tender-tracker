@@ -696,30 +696,6 @@ async def deposit_tracking(ctx):
 
 
 @test
-async def rivals_analysis(ctx):
-    ctx.mock.company_recs = [
-        brief_award('R1', '甲管線工程', 10000000, 9000000, [(OT[0], OT[1], True), (ME[0], ME[1], False)], 20260301),
-        brief_award('R2', '乙管線工程', 8000000, 7000000, [(ME[0], ME[1], True), (OT[0], OT[1], False), (OT2[0], OT2[1], False)], 20260501),
-        brief_award('R3', '丙管線工程', 6000000, 5100000, [(OT[0], OT[1], True), (ME[0], ME[1], False)], 20260701),
-    ]
-    p = await ctx.start(base_seed())
-    await p.click('nav [data-tab=vendors]')
-    await p.click('#rv-run')
-    await p.wait_for_selector('#rv-card .rv-row', timeout=20000)
-    rows = await p.eval_on_selector_all('#rv-card .rv-row', 'r=>r.map(x=>x.textContent.replace(/\\s+/g," "))')
-    check(OT[1] in rows[0] and '交手 3 次' in rows[0] and '對方得標 2' in rows[0] and '我們得標 1' in rows[0], f'第一名對手資料不對：{rows[0]}')
-    check('87.5%' in rows[0], f'對方得標決標比（中位數）應為 87.5%：{rows[0]}')
-    check(len(rows) == 2 and ME[1] not in ' '.join(rows), f'不該把自己列為對手：{rows}')
-    check('常投：測試自來水處 3' in rows[0], f'應列出常投機關：{rows[0]}')
-    await p.click(f'#rv-card [data-rv-track="{OT[0]}"]')
-    check(await p.evaluate(f"S.vendors.some(v=>v.id==='{OT[0]}')"), '按追蹤應加入追蹤廠商')
-    await p.reload(); await p.wait_for_function('typeof S==="object"')
-    check(await p.evaluate("S.rivals.list.length") == 2, '分析結果應保存')
-    ctx.no_errors()
-
-
-
-@test
 async def actions_follow_the_right_tender_after_reorder(ctx):
     """畫面還沒更新時，共用清單／其他分頁新增或刪除了標案，按鈕不能改到別件"""
     ctx.mock.tenders = {'A': open_recs('A')}

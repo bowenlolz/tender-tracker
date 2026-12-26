@@ -507,7 +507,7 @@ button.ib svg{width:15px;height:15px;flex:none;fill:none;stroke:currentColor;str
 @media(max-width:350px){#search .filters{grid-template-columns:1fr}}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{scroll-behavior:auto!important;animation-duration:.01ms!important;transition-duration:.01ms!important}}
 
-/* 提醒、押標金、競爭對手 */
+/* 提醒、押標金 */
 .rmd{display:flex;flex-direction:column;gap:2px;padding:8px 12px;margin-bottom:12px}
 .rmd a,.rmd button.rmd-i{display:flex;gap:10px;align-items:center;padding:7px 2px;color:var(--ink);text-decoration:none;background:none;border:0;font:inherit;text-align:left;width:100%;cursor:pointer}
 .rmd a+a,.rmd a+button,.rmd button+a{border-top:1px solid var(--line)}
@@ -527,9 +527,6 @@ button.ib svg{width:15px;height:15px;flex:none;fill:none;stroke:currentColor;str
 .rv-row:first-child{border-top:0}
 .rv-row .row{gap:8px;flex-wrap:nowrap}
 .rv-row .row .sp{min-width:0}
-.rv-row .bar{display:flex;height:6px;border-radius:3px;overflow:hidden;background:var(--slate-soft);margin:6px 0 2px;max-width:260px}
-.rv-row .bar i{display:block;height:100%}
-.rv-row ul{margin:6px 0 0;padding-left:18px;font-size:13px}
 @media (max-width:360px){ .dep-f{gap:8px} .dep-f input[type=date]{font-size:14px;padding-left:6px;padding-right:4px} }
 </style>
 </head>
@@ -1206,6 +1203,7 @@ function saveLocal(){
 }
 function save(){ saveLocal(); if (typeof cloudQueue === 'function') cloudQueue(); }
 let S = load();
+delete S.rivals; // 已移除的競爭對手分析：清掉舊的分析結果
 // 畫面上的按鈕記的是「第幾筆」；共用清單或其他分頁可能剛新增、刪除標案讓順序變了。
 // 操作前先用案號重新找到正確的那一筆，找不到就不動作，避免改到或刪到別件。
 function reKey(e){
@@ -1760,67 +1758,7 @@ function depView(){
         <select data-dep-st data-ti="${x.i}" data-k="${esc(ITEM_KEY.tenders(x.t))}" aria-label="押標金狀態">${DEP_ST.map(([k, l]) => `<option value="${k}" ${k === x.st ? 'selected' : ''}>${l}</option>`).join('')}</select>
       </div><div class="amt money">${x.a ? money(x.a) : '<span class="m">未填</span>'}</div></div>`; }).join('')}</div>`;
 }
-// ---------- 競爭對手 ----------
-function rivalsCard(){
-  const co = S.company || {};
-  if (!co.name) return `<div class="card" id="rv-card"><div class="sec">競爭對手</div><p class="m" style="margin:0">先到「設定 → 我的公司」填公司名稱和統編，就能分析常和我們搶同一案的廠商。</p><button class="b g s" data-goset style="margin-top:8px">前往設定</button></div>`;
-  const R = S.rivals && S.rivals.co === coKey(co) ? S.rivals : null;
-  if (!R) return `<div class="card" id="rv-card"><div class="sec">競爭對手</div><div id="rv-body"><p class="m" style="margin:0 0 8px">從 ${esc(co.name)} 過去的決標公告，整理一起投標過的廠商：交手幾次、誰得標、常投哪些機關、得標時的決標比。</p><button class="b s" id="rv-run">開始分析</button></div></div>`;
-  const list = R.list || [], top = list.slice(0, 12), more = list.slice(12, 40);
-  const row = r => { const tot = Math.max(1, r.met), pct = v => (v / tot * 100).toFixed(0) + '%', tracked = S.vendors.some(v => (r.id && v.id === r.id) || (!r.id && v.name === r.name));
-    return `<div class="rv-row"><div class="row"><div class="sp"><a href="${vendorHash(r.id || '', r.name)}" class="openv" data-id="${esc(r.id || '')}" data-n="${esc(r.name)}"><b>${esc(r.name)}</b></a></div>${tracked ? '<span class="m">✓ 已追蹤</span>' : `<button class="b g s" data-rv-track="${esc(r.id || '')}" data-n="${esc(r.name)}">追蹤</button>`}</div>
-      <div class="m">交手 <b>${r.met}</b> 次｜對方得標 <b>${r.theyWon}</b>｜我們得標 <b>${r.weWon}</b>${r.ratio ? `｜對方得標決標比 <b>${(r.ratio * 100).toFixed(1)}%</b>` : ''}</div>
-      <div class="bar" title="對方得標／我們得標／其他廠商得標"><i style="width:${pct(r.theyWon)};background:var(--no)"></i><i style="width:${pct(r.weWon)};background:var(--ok)"></i></div>
-      <div class="m">常投：${esc((r.units || []).map(u => shortName(u[0]) + ' ' + u[1]).join('、'))}｜最近 ${d8(r.last)}</div>
-      ${(r.hist || []).length ? `<details><summary class="m">交手紀錄</summary><ul>${r.hist.map(h => `<li><a href="${tenderHash(h.u, h.j)}" class="open" data-u="${esc(h.u)}" data-j="${esc(h.j)}">${esc(h.title)}</a> <span class="m">${d8(h.date)}｜${h.they ? '<span style="color:var(--no)">對方得標</span>' : h.we ? '<span style="color:var(--ok)">我們得標</span>' : '其他廠商得標'}</span></li>`).join('')}</ul></details>` : ''}
-    </div>`; };
-  return `<div class="card" id="rv-card"><div class="row"><div class="sec sp" style="margin:0">競爭對手</div><button class="b g s" id="rv-run">重新分析</button></div>
-    <p class="m" style="margin:4px 0 6px">${esc(co.name)} 近 ${R.n} 件有投標名單的標案，${R.at ? '分析於 ' + esc(fmtTime(R.at)) : ''}。紅色是對方得標、綠色是我們得標。</p>
-    <div id="rv-body">${list.length ? top.map(row).join('') + (more.length ? `<details><summary class="m" style="margin-top:8px">其他 ${more.length} 家</summary>${more.map(row).join('')}</details>` : '') : '<p class="m">決標公告裡沒有找到一起投標的廠商。</p>'}</div></div>`;
-}
-async function buildRivals(onProg){
-  const co = S.company || {};
-  const H = await loadVendorHistory(co.id, co.name, (p, t) => onProg?.(`讀取 ${co.name} 的投標紀錄（第 ${p}${t > 1 ? ' / ' + Math.min(t, 10) : ''} 頁）…`));
-  const R = new Map(), seen = new Set(); let n = 0;
-  const add = (it, others, weWon) => {
-    if (!others.length) return; n++;
-    for (const b of others){
-      const k = b.id || b.name; if (!k) continue;
-      const r = R.get(k) || { id: b.id || '', name: b.name, met: 0, theyWon: 0, weWon: 0, u: {}, rs: [], last: '', hist: [] };
-      r.met++; if (b.won) r.theyWon++; if (weWon) r.weWon++;
-      if (it.unit) r.u[it.unit] = (r.u[it.unit] || 0) + 1;
-      if (b.won && it.total && it.budget && it.total <= it.budget * 1.2) r.rs.push(it.total / it.budget);
-      if (String(it.date) > r.last) r.last = String(it.date);
-      r.hist.push({ u: it.u, j: it.j, title: it.title, date: it.date, they: !!b.won, we: weWon });
-      R.set(k, r);
-    }
-  };
-  for (const it of H.items){ seen.add(it.u + '|' + it.j); add(it, it.others || [], it.role === '得標'); }
-  for (const t of S.tenders){
-    const L = t.last || {}, mb = myBid(L); if (!mb || seen.has(t.unit_id + '|' + t.job_number)) continue;
-    add({ u: t.unit_id, j: t.job_number, title: t.title || L.title, unit: t.unit || L.unit, date: (L.timeline || []).at(-1)?.date || '', total: L.award, budget: L.budget }, L.bidders.filter(b => b !== mb), mb.won);
-  }
-  const list = [...R.values()].map(r => ({ id: r.id, name: r.name, met: r.met, theyWon: r.theyWon, weWon: r.weWon, last: r.last,
-    ratio: r.rs.length ? (xs => xs.length % 2 ? xs[xs.length >> 1] : (xs[xs.length / 2 - 1] + xs[xs.length / 2]) / 2)(r.rs.sort((a, b) => a - b)) : null,
-    units: Object.entries(r.u).sort((a, b) => b[1] - a[1]).slice(0, 2),
-    hist: r.hist.sort((a, b) => String(b.date).localeCompare(String(a.date))).slice(0, 8) }))
-    .sort((a, b) => b.met - a.met || b.theyWon - a.theyWon).slice(0, 40);
-  return { co: coKey(co), at: new Date().toISOString(), n, list };
-}
-async function runRivals(){
-  const body = $('#rv-body'), btn = $('#rv-run'); if (btn) btn.disabled = true;
-  const prog = m => { const el = $('#rv-body'); if (el) el.innerHTML = `<p class="m">${esc(m)}</p>`; };
-  prog('讀取投標紀錄中…');
-  try { S.rivals = await buildRivals(prog); saveLocal(); render(); toast(`找到 ${S.rivals.list.length} 家競爭對手`); }
-  catch(e){ const el = $('#rv-body'); if (el) el.innerHTML = `<p class="m" style="color:var(--no)">分析失敗：${esc(friendlyErr(e))}</p><button class="b s" id="rv-run">再試一次</button>`; else toast('分析失敗：' + friendlyErr(e)); }
-  finally { if (btn) btn.disabled = false; }
-}
 document.addEventListener('click', e => {
-  if (e.target.closest('#rv-run')){ runRivals(); return; }
-  const tb = e.target.closest('[data-rv-track]');
-  if (tb){ const id = tb.dataset.rvTrack, n = tb.dataset.n;
-    if (!S.vendors.some(v => (id && v.id === id) || (!id && v.name === n))) S.vendors.unshift({ id, name: n, note: '' });
-    save(); render(); toast('已加入追蹤廠商，按「立即更新」載入最新公告'); return; }
   if (e.target.id === 'dep-csv'){
     downloadCsv(`押標金-${twToday()}.csv`, ['標案名稱', '機關', '案號', '押標金', '狀態', '繳納日', '退還日', '提醒'],
       depRows().map(x => [x.t.title || x.t.last?.title || '', x.t.unit || x.t.last?.unit || '', x.t.job_number, x.a || '', depLabel(x.st), x.t.dep?.paid || '', x.t.dep?.back || '', x.f === 'refund' ? '可申請退還' : x.f === 'won' ? '確認轉履約保證金' : '']));
@@ -1961,7 +1899,7 @@ function render(){
     $('#tenders').innerHTML = tvSeg + bar + cards;
   }
 
-  $('#vendors').innerHTML = rivalsCard() + (S.vendors.length ? '<div class="sec" style="margin:16px 0 8px">追蹤中的廠商</div><div class="grid">' + S.vendors.map((v, i) => {
+  $('#vendors').innerHTML = (S.vendors.length ? '<div class="sec" style="margin:16px 0 8px">追蹤中的廠商</div><div class="grid">' + S.vendors.map((v, i) => {
     const L = v.last;
     return `<div class="card">
       <div class="row"><div class="t sp"><a href="${vendorHash(v.id, v.name)}" class="openv" data-id="${esc(v.id)}" data-n="${esc(v.name)}">${esc(v.label || v.name || v.id)}</a></div>${v.id ? `<span class="m">${esc(v.id)}</span>` : ''}<button class="b g s" data-del="vendors" data-i="${i}" data-kl="vendors" data-k="${esc(ITEM_KEY.vendors(v))}">移除</button></div>
@@ -1976,7 +1914,7 @@ function render(){
       </ul></details>` : '<div class="m">按「立即更新」載入資料</div>'}
       <input class="note" data-note="vendors" data-i="${i}" data-kl="vendors" data-k="${esc(ITEM_KEY.vendors(v))}" value="${esc(v.note)}" placeholder="備註…">
     </div>`;
-  }).join('') + '</div>' : '<div class="empty">還沒追蹤任何廠商。<br>到「搜尋」用廠商名稱或統編找，或在上面的競爭對手按「追蹤」。</div>');
+  }).join('') + '</div>' : '<div class="empty">還沒追蹤任何廠商。<br>到「搜尋」用廠商名稱或統編找。</div>');
 }
 
 // 點選單外面或選了項目就收起「⋯」
