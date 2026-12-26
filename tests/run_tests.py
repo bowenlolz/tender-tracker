@@ -493,9 +493,23 @@ async def team_shared_list(ctx):
         for e, r in [('b@dy.tw', 'editor'), ('c@dy.tw', 'viewer')]:
             await A.fill('#tm-email', e); await A.select_option('#tm-role', r); await A.click('#tm-add')
             await A.wait_for_function(f"TEAM.doc.memberEmails.includes('{e}')")
-        B = await login('b@dy.tw', [tracked('B1')])
+        # B 自己也追蹤 A1（空白）：併入時兩邊都有的標案要以公司清單為準，不能把公司的備註蓋掉
+        await A.evaluate("S.tenders.find(t=>t.job_number==='A1').note='公司版'; save()"); await asyncio.sleep(2)
+        B = await login('b@dy.tw', [tracked('B1'), tracked('A1')])
         await B.click('.pick [data-c=merge]')
         await A.wait_for_function('S.tenders.length===3', timeout=10000)
+        await B.wait_for_function("S.tenders.length===3 && S.tenders.find(t=>t.job_number==='A1').note==='公司版'", timeout=10000)
+        await asyncio.sleep(2)
+        check(await A.evaluate("S.tenders.find(t=>t.job_number==='A1').note") == '公司版', '併入時不應蓋掉公司清單既有的內容')
+        await A.evaluate("S.tenders.find(t=>t.job_number==='A1').note=''; save()")
+        await B.wait_for_function("S.tenders.find(t=>t.job_number==='A1').note===''", timeout=10000)
+        # 同步送出途中又改了別件：後改的不能被還原
+        await B.wait_for_function('!TEAM.busy'); await B.evaluate("(async()=>{ S.tenders.find(t=>t.job_number==='A2').note='先'; saveLocal(); const pr=teamSync(S.teamBase); S.tenders.find(t=>t.job_number==='B1').note='後'; save(); await pr; })()")
+        await A.wait_for_function("S.tenders.find(t=>t.job_number==='A2').note==='先' && S.tenders.find(t=>t.job_number==='B1').note==='後'", timeout=10000)
+        await asyncio.sleep(2)
+        check(await B.evaluate("S.tenders.find(t=>t.job_number==='B1').note") == '後', '同步途中的修改不應被還原')
+        await B.evaluate("S.tenders.find(t=>t.job_number==='A2').note=''; S.tenders.find(t=>t.job_number==='B1').note=''; save()")
+        await A.wait_for_function("S.tenders.find(t=>t.job_number==='A2').note==='' && S.tenders.find(t=>t.job_number==='B1').note===''", timeout=10000)
         await B.evaluate("S.tenders.find(t=>t.job_number==='A1').stage='bid'; save()")
         await A.wait_for_function("S.tenders.find(t=>t.job_number==='A1').stage==='bid'", timeout=10000)
         check(await A.evaluate("S.tenders.find(t=>t.job_number==='A1').by") == 'b@dy.tw', '應記錄是誰修改')
@@ -802,6 +816,40 @@ async def share_link_read_only(ctx):
     check(('shares/' + sid2) not in fb.db, '停止分享應刪除雲端內容')
     check(not errs, '頁面錯誤：' + '；'.join(errs))
     await v.close(); await c.close()
+
+
+@test
+async def amounts_notes_and_import_are_safe(ctx):
+    p = await ctx.start(base_seed(tenders=[tracked('A'), tracked('B')]))
+    # 押標金文字 → 數字：後面括號的條次不算、小數要對、比例保留原文
+    got = await p.evaluate("['新臺幣22萬元整(詳投標須知第32點)','136萬9000元整','3,450,000元','1.5億元整','標價之5%','百分之5','557萬7,500元'].map(cnAmount).join()")
+    check(got == '220000,1369000,3450000,150000000,,,5577500', f'金額解析不對：{got}')
+    # 匯入的備份不能自帶查詢結果（避免夾帶 HTML）
+    evil = json.dumps({'vendors': [{'name': '甲', 'last': {'won': '<img src=x onerror=window.__x=1>', 'awards': 1, 'recent': []}}],
+                       'tenders': [{'unit_id': '1.1', 'job_number': 'E', 'last': {'round': '<img src=x onerror=window.__x=1>', 'fails': '<img src=x onerror=window.__x=1>', 'timeline': [{'date': '<img src=x onerror=window.__x=1>', 'type': 'x'}]}}]})
+    await p.evaluate("v=>{document.querySelector('#io').value=v}", evil)
+    await p.evaluate("readIO().then(d=>{ if(d) applyData(d,false); })"); await p.wait_for_timeout(300)
+    for tab in ['events', 'tenders', 'vendors']:
+        await p.click(f'nav [data-tab={tab}]')
+    await p.wait_for_timeout(300)
+    check(await p.evaluate("!window.__x && !document.querySelector('#tenders img, #vendors img, #events img')"), '匯入的內容不應被當成 HTML 執行')
+    # 就算本機資料裡有奇怪的值，也只當文字顯示
+    await p.evaluate("S.tenders[0].last.round='<img src=x onerror=window.__x=1>'; S.tenders[0].last.timeline=[{date:'<img src=x onerror=window.__x=1>',type:'x'}]; render()")
+    await p.wait_for_timeout(200)
+    check(await p.evaluate("!window.__x && !document.querySelector('#tenders img')"), '次數、日期欄位應跳脫')
+    # 備註打到一半畫面重畫：內容和游標要留著，而且已經存起來
+    await p.evaluate("S.tenders[0].last.round=1; S.tenders[0].last.timeline=[]; render()")
+    await p.click('nav [data-tab=tenders]')
+    inp = p.locator('#tenders input[data-note]').first; await inp.click(); await inp.type('打到一半')
+    await p.evaluate("render()")
+    await p.keyboard.type('繼續打')
+    check(await p.evaluate("document.activeElement.value") == '打到一半繼續打', '重畫後應該還能接著輸入')
+    check(await p.evaluate("S.tenders[0].note") == '打到一半繼續打', '備註應該邊打邊記')
+    # 匯出檔名用台灣日期
+    tw = (datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(hours=8)).strftime('%Y-%m-%d')
+    check(await p.evaluate("twToday()") == tw, '日期應該用台灣時間')
+    check(await p.evaluate("twDate('2026-12-26T23:30:00.000Z')") == '2026-12-27', '移入歷史的日期應換成台灣日期')
+    ctx.no_errors()
 
 
 # ---------- 執行 ----------
