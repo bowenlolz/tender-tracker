@@ -828,6 +828,55 @@ async def amounts_notes_and_import_are_safe(ctx):
     ctx.no_errors()
 
 
+@test
+async def personal_sync_merges_two_devices(ctx):
+    """同一個帳號兩台裝置：一台離線時改備註、刪標案，另一台同時改階段、加標案，重新連線後兩邊的修改都要留著"""
+    from fake_firebase import FakeFirebase
+    fb = FakeFirebase({'a@dy.tw': ('pw123456', 'uA')})
+    cs, errs = [], []
+
+    async def login(tenders):
+        c = await ctx.browser.new_context(viewport={'width': 1000, 'height': 900}, service_workers='block'); cs.append(c)
+        await fb.setup(c); await c.route('**/pcc-api.openfun.app/**', ctx.mock.handle)
+        p = await c.new_page(); p.on('pageerror', lambda e: errs.append(str(e)))
+        await p.goto(ctx.base + '/index.html')
+        await p.evaluate("s=>localStorage.setItem('pcc_standalone_v1',s)", json.dumps(base_seed(tenders=tenders))); await p.reload()
+        await p.wait_for_function('typeof S==="object"'); await p.click('nav [data-tab=backup]')
+        await p.click('#ac-pwd summary'); await p.fill('#ac-email', 'a@dy.tw'); await p.fill('#ac-pw', 'pw123456'); await p.click('#ac-in')
+        await p.wait_for_function('CLOUD.user && CLOUD.fb && CLOUD.fb.F && TEAM.checked && !CLOUD.busy && S.cloudBase', timeout=15000)
+        return p
+    lst = "S.tenders.map(t=>t.job_number+':'+(t.stage||'')+':'+(t.note||'')).sort().join(' ')"
+    try:
+        P1 = await login([tracked('A'), tracked('B'), tracked('C')])
+        P2 = await login([])
+        await P2.wait_for_function('S.tenders.length===3', timeout=10000)
+        # 手機（P2）離線：改 A 的備註、刪掉 B、清掉 token
+        await P1.evaluate("S.token='tok123'; save()"); await P2.wait_for_function("S.token==='tok123'", timeout=10000)
+        await P2.evaluate("CLOUD.unsub(); CLOUD.unsub=null; S.tenders.find(t=>t.job_number==='A').note='手機備註'; S.tenders=S.tenders.filter(t=>t.job_number!=='B'); S.recDays=30; saveLocal()")
+        # 電腦（P1）同時：改 A 的階段、改 C 的備註、加入 D
+        await P1.evaluate("S.tenders.find(t=>t.job_number==='A').stage='bid'; S.tenders.find(t=>t.job_number==='C').note='電腦備註'; S.tenders.push({unit_id:'1.1',job_number:'D',title:'D',note:'',stage:''}); save()")
+        for _ in range(40):
+            if '電腦備註' in fb.db['users/uA']['d']['data']: break
+            await asyncio.sleep(0.25)
+        # 手機恢復連線
+        await P2.evaluate("cloudPull()")
+        want = 'A:bid:手機備註 C::電腦備註 D::'
+        await P2.wait_for_function(f"!CLOUD.busy && ({lst})==='{want}'", timeout=10000)
+        await P1.wait_for_function(f"({lst})==='{want}'", timeout=10000)
+        check(await P1.evaluate("S.recDays") == 30 and await P2.evaluate("S.token") == 'tok123', '設定各自的修改也要保留')
+        await asyncio.sleep(2)
+        check(await P1.evaluate(lst) == want and await P2.evaluate(lst) == want, '合併後不應再跳回去')
+        # 兩台同時送出：後送的不能把先送的蓋掉
+        await asyncio.gather(P1.evaluate("S.tenders.find(t=>t.job_number==='C').stage='eval'; save()"), P2.evaluate("S.tenders.find(t=>t.job_number==='D').note='同時改'; saveLocal(); cloudPull()"))
+        want2 = 'A:bid:手機備註 C:eval:電腦備註 D::同時改'
+        await P1.wait_for_function(f"({lst})==='{want2}'", timeout=10000)
+        await P2.evaluate("cloudPull()"); await P2.wait_for_function(f"({lst})==='{want2}'", timeout=10000)
+        check(not errs, '頁面錯誤：' + ' | '.join(errs[:2]))
+    finally:
+        for c in cs:
+            await c.close()
+
+
 # ---------- 執行 ----------
 async def main():
     only = sys.argv[1:]

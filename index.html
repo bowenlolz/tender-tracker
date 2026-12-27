@@ -714,7 +714,7 @@ button.ib svg{width:15px;height:15px;flex:none;fill:none;stroke:currentColor;str
 const API = 'https://pcc-api.openfun.app';
 const VIEWER = 'https://openfunltd.github.io/pcc-viewer';
 const KEY = 'pcc_standalone_v1';
-const APP_VER = '20261227110806';
+const APP_VER = '20261227112226';
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const num = n => (n == null || n === '') ? '' : Number(n).toLocaleString('en-US');
@@ -3640,6 +3640,23 @@ function mergeSynced(base, add){
   r.token = r.token || a.token;
   return r;
 }
+// 兩台裝置都改過：以上次同步的內容為基準逐項、逐欄合併。各自改的都留著；同一欄兩邊都改時以這台為準；一邊刪掉、另一邊沒動的跟著刪。
+function mergeSynced3(base, mine, ext){
+  const b = normSynced(base), m = normSynced(mine), e = normSynced(ext), out = m;
+  const pick = (mv, bv, ev) => J(mv) === J(bv) && J(ev) !== J(bv) ? ev : mv;
+  out.tenders = mergeList(b.tenders, m.tenders, e.tenders, ITEM_KEY.tenders);
+  out.vendors = mergeList(b.vendors, m.vendors, e.vendors, ITEM_KEY.vendors);
+  out.companies = mergeList(b.companies, m.companies, e.companies, coKey);
+  out.customPresets = mergeList(b.customPresets, m.customPresets, e.customPresets, p => p.id || p.name);
+  for (const k of ['company', 'hideDefaultPresets', 'recDays', 'recType', 'recSort', 'autoArchive', 'token']) out[k] = pick(m[k], b[k], e[k]);
+  const kw = {};
+  for (const k of new Set([...Object.keys(m.kw), ...Object.keys(e.kw)])){ const v = pick(m.kw[k], b.kw[k], e.kw[k]); if (v) kw[k] = v; }
+  out.kw = kw;
+  const mh = new Set(m.recHidden), eh = new Set(e.recHidden), gone = new Set(b.recHidden.filter(x => !mh.has(x) || !eh.has(x)));
+  out.recHidden = [...new Set([...e.recHidden, ...m.recHidden])].filter(x => !gone.has(x)).slice(-500);
+  return out;
+}
+function setCloudBase(json){ S.cloudBase = hashStr(json); S.cloudBaseDoc = json; saveLocal(); CLOUD.synced = new Date(); }
 function applySynced(d){
   d = normSynced(d);
   CLOUD.applying = true;
@@ -3666,10 +3683,22 @@ function applySynced(d){
   } finally { CLOUD.applying = false; }
 }
 function cloudRef(){ const { F, db } = CLOUD.fb; return F.doc(db, 'users', CLOUD.user.uid); }
-async function cloudPush(json){
-  const { F } = CLOUD.fb;
-  await F.setDoc(cloudRef(), { data: json, updated: F.serverTimestamp(), device: S.device, v: 1 }, { merge: true });
-  S.cloudBase = hashStr(json); saveLocal(); CLOUD.synced = new Date(); CLOUD.err = '';
+// 送出前確認雲端還是我們看到的那一版（seen）；被其他裝置搶先改了就不寫，回傳雲端現在的內容讓呼叫端重新合併
+async function cloudPush(json, seen){
+  const { F, db } = CLOUD.fb, doc = { data: json, updated: F.serverTimestamp(), device: S.device, v: 1 };
+  let other = null, create = false;
+  await F.runTransaction(db, async tx => {
+    other = null; create = false;
+    const snap = await tx.get(cloudRef());
+    if (!snap.exists()){ create = true; return; }
+    const cur = snap.data().data || '';
+    if (cur !== (seen || '')){ other = cur; return; }
+    tx.update(cloudRef(), doc);
+  });
+  if (other != null) return other;
+  if (create) await F.setDoc(cloudRef(), doc, { merge: true });
+  setCloudBase(json); CLOUD.err = '';
+  return null;
 }
 // 推薦分析結果另存一欄，其他裝置不用再跑一次
 async function cloudPushRecs(){
@@ -3691,28 +3720,38 @@ function applyCloudRecs(x){
 }
 // 三方比對：上次同步的版本 vs 這台 vs 雲端
 async function reconcile(remoteJson){
-  if (!CLOUD.user || CLOUD.busy) return;
+  if (!CLOUD.user) return;
+  if (CLOUD.busy){ CLOUD.again = true; return; } // 正在同步：結束後再比一次，不漏掉這次的變動
   CLOUD.busy = true;
   try {
-    const local = JSON.stringify(syncedState()), base = S.cloudBase;
-    if (!remoteJson){ await cloudPush(local); }
-    else if (remoteJson === local){ S.cloudBase = hashStr(local); saveLocal(); CLOUD.synced = new Date(); }
-    else {
-      const lc = hashStr(local) !== base, rc = hashStr(remoteJson) !== base;
-      if (!lc){ applySynced(JSON.parse(remoteJson)); S.cloudBase = hashStr(JSON.stringify(syncedState())); saveLocal(); CLOUD.synced = new Date(); }
-      else if (!rc){ await cloudPush(local); }
+    for (let n = 0; n < 5; n++){
+      const local = JSON.stringify(syncedState()), base = S.cloudBase;
+      // 舊版只記了指紋：遇到內容相同的那一版就把全文補記起來，之後才能逐欄合併
+      if (!S.cloudBaseDoc && base){ if (remoteJson && hashStr(remoteJson) === base) S.cloudBaseDoc = remoteJson; else if (hashStr(local) === base) S.cloudBaseDoc = local; }
+      let next = null;
+      if (!remoteJson) next = await cloudPush(local, '');
+      else if (remoteJson === local) setCloudBase(local);
       else {
-        const merged = mergeSynced(JSON.parse(remoteJson), JSON.parse(local));
-        applySynced(merged);
-        const j = JSON.stringify(syncedState());
-        if (j !== remoteJson) await cloudPush(j); else { S.cloudBase = hashStr(j); saveLocal(); CLOUD.synced = new Date(); }
+        const lc = hashStr(local) !== base, rc = hashStr(remoteJson) !== base;
+        if (!lc){ applySynced(JSON.parse(remoteJson)); setCloudBase(JSON.stringify(syncedState())); }
+        else if (!rc) next = await cloudPush(local, remoteJson);
+        else {
+          let b = null; try { if (S.cloudBaseDoc && hashStr(S.cloudBaseDoc) === base) b = JSON.parse(S.cloudBaseDoc); } catch(e){}
+          const merged = b ? mergeSynced3(b, JSON.parse(local), JSON.parse(remoteJson)) : mergeSynced(JSON.parse(remoteJson), JSON.parse(local));
+          applySynced(merged);
+          const j = JSON.stringify(syncedState());
+          if (j !== remoteJson) next = await cloudPush(j, remoteJson); else setCloudBase(j);
+        }
       }
+      if (next == null) break;
+      remoteJson = next; // 送出前雲端又被其他裝置改了：拿新的內容再合併一次
     }
     CLOUD.err = '';
   } catch(e){ CLOUD.err = cloudErr(e); }
   finally { CLOUD.busy = false; renderAcct(); }
+  if (CLOUD.again){ CLOUD.again = false; return cloudPull(); }
   // 同步期間又有修改
-  if (CLOUD.user && hashStr(JSON.stringify(syncedState())) !== S.cloudBase) cloudQueue();
+  if (CLOUD.user && !CLOUD.err && hashStr(JSON.stringify(syncedState())) !== S.cloudBase) cloudQueue();
 }
 function cloudQueue(){
   if (typeof shareQueue === 'function') shareQueue();
@@ -3721,11 +3760,8 @@ function cloudQueue(){
   clearTimeout(CLOUD.timer);
   CLOUD.timer = setTimeout(async () => {
     if (CLOUD.busy){ cloudQueue(); return; }
-    const j = JSON.stringify(syncedState());
-    if (hashStr(j) === S.cloudBase) return;
-    CLOUD.busy = true; renderAcct();
-    try { await cloudPush(j); } catch(e){ CLOUD.err = cloudErr(e); }
-    finally { CLOUD.busy = false; renderAcct(); }
+    if (hashStr(JSON.stringify(syncedState())) === S.cloudBase) return;
+    await cloudPull(); // 先讀雲端現在的內容再送：其他裝置有改就合併，不直接蓋掉
   }, 1200);
 }
 async function cloudPull(){
@@ -3749,14 +3785,14 @@ async function onUser(u){
   if (u){ try { await loadFirestore(); } catch(e){ CLOUD.err = '雲端元件載入失敗，請確認網路後重新整理'; CLOUD.user = undefined; renderAcct(); return; } }
   CLOUD.user = u || null; renderAcct();
   if (!u) return;
-  if (S.cloudUid !== u.uid){ S.cloudUid = u.uid; S.cloudBase = null; S.teamId = null; S.teamBase = null; saveLocal(); }
+  if (S.cloudUid !== u.uid){ S.cloudUid = u.uid; S.cloudBase = null; S.cloudBaseDoc = null; S.teamId = null; S.teamBase = null; saveLocal(); }
   await cloudPull();
   await teamInit();
   CLOUD.unsub = CLOUD.fb.F.onSnapshot(cloudRef(), snap => {
     if (snap.metadata?.hasPendingWrites || !snap.exists()) return;
     applyCloudRecs(snap.data());
     const j = snap.data().data;
-    if (hashStr(j) === S.cloudBase) return;
+    if (hashStr(j) === S.cloudBase){ if (hashStr(JSON.stringify(syncedState())) !== S.cloudBase) cloudQueue(); return; } // 雲端沒變、這台有還沒送出的修改（例如剛恢復連線）
     reconcile(j);
   }, e => { CLOUD.err = cloudErr(e); renderAcct(); });
 }
@@ -3823,7 +3859,7 @@ function renderAcct(){
     } catch(e){ bad(/invalid-credential|wrong-password/.test(e.code || '') ? '目前的密碼不對' : cloudErr(e)); }
   };
   $('#ac-sync').onclick = () => { CLOUD.err = ''; cloudPull(); };
-  $('#ac-out').onclick = async () => { teamStop(); await CLOUD.fb.Au.signOut(CLOUD.fb.auth); S.cloudBase = null; S.cloudUid = null; S.teamId = null; S.teamBase = null; TEAM.doc = null; TEAM.role = ''; document.body.classList.remove('ro'); saveLocal(); toast('已登出，這台的資料仍保留'); };
+  $('#ac-out').onclick = async () => { teamStop(); await CLOUD.fb.Au.signOut(CLOUD.fb.auth); S.cloudBase = null; S.cloudBaseDoc = null; S.cloudUid = null; S.teamId = null; S.teamBase = null; TEAM.doc = null; TEAM.role = ''; document.body.classList.remove('ro'); saveLocal(); toast('已登出，這台的資料仍保留'); };
 }
 // Firebase 元件約 680 KB：
 // - 這台沒登入過 → 完全不載入，按「登入」時才載入
@@ -3893,6 +3929,7 @@ async function cloudInit(){
   const go = () => loadFirebase().catch(() => { CLOUD.err = '雲端元件載入失敗，請確認網路後重新整理'; renderAcct(); });
   if ('requestIdleCallback' in window) requestIdleCallback(go, { timeout: 2500 }); else setTimeout(go, 800);
 }
+addEventListener('online', () => { if (CLOUD.user) cloudPull(); });
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && CLOUD.user){ cloudPull(); if (S.teamId && CLOUD.fb?.F) teamSync(); } });
 
 // ---------- 公司共用清單（Firestore：teams/{id}） ----------
